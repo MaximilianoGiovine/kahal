@@ -1,4 +1,4 @@
-import { CalendarClock, HandCoins, Megaphone, MonitorPlay, Users } from 'lucide-react';
+import { ArrowRight, CalendarClock, HandCoins, Megaphone, MonitorPlay, PlayCircle, Users } from 'lucide-react';
 import { Brand } from '@/components/brand';
 import { ThemeToggle } from '@/components/theme-toggle';
 import Link from 'next/link';
@@ -50,6 +50,47 @@ export default function Home() {
             </div>
           </div>
           <Preview />
+        </section>
+
+        <section className="pb-16 sm:pb-20">
+          <div className="text-center">
+            <p className="glass inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium text-muted">
+              <PlayCircle className="size-3.5 text-accent-ink" /> Conoce Kahal en un minuto
+            </p>
+            <h2 className="font-display mx-auto mt-4 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">
+              Mira cómo Kahal <span className="text-accent-gradient">transforma tu iglesia</span>
+            </h2>
+          </div>
+
+          <div className="relative mx-auto mt-10 max-w-5xl">
+            <div aria-hidden className="bg-accent-gradient absolute -inset-4 -z-10 rounded-[2.5rem] opacity-40 blur-3xl sm:-inset-8" />
+            <div className="bg-accent-gradient rounded-3xl p-[2px] shadow-2xl">
+              <video
+                className="aspect-video w-full rounded-[calc(1.5rem-2px)] bg-black object-cover"
+                src="/video/kahal-promo.mp4"
+                autoPlay
+                muted
+                loop
+                playsInline
+                controls
+                preload="metadata"
+              >
+                Tu navegador no puede reproducir este video.
+              </video>
+            </div>
+          </div>
+
+          <div className="hero-glow mx-auto mt-12 flex max-w-5xl flex-col items-center gap-5 rounded-3xl px-6 py-10 text-center text-white sm:py-12">
+            <h2 className="font-display text-2xl font-bold sm:text-3xl">¿Listo para sumarte a tu comunidad?</h2>
+            <p className="max-w-xl text-white/85">Crea tu cuenta en minutos y mantente conectado con tu iglesia: novedades, agenda, transmisiones y citas en tu teléfono.</p>
+            <Link
+              href="/registro"
+              className="group inline-flex h-12 items-center gap-2 rounded-xl bg-white px-6 font-semibold text-neutral-900 shadow-lg transition hover:scale-[1.03] hover:shadow-xl focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:outline-none"
+            >
+              Crear mi cuenta
+              <ArrowRight className="size-4 transition group-hover:translate-x-0.5" />
+            </Link>
+          </div>
         </section>
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
