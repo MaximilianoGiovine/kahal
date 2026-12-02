@@ -285,3 +285,120 @@ dialog::backdrop {
   pointer-events: none;
   position: absolute;
 }
+
+/* Escenario: fondos de la proyección. Siempre oscuros salvo "amanecer"; la letra es blanca con sombra. */
+.proj-bg-violeta {
+  background:
+    radial-gradient(60% 70% at 80% 10%, rgb(225 75 216 / 0.55), transparent 70%),
+    radial-gradient(70% 80% at 10% 100%, rgb(139 92 246 / 0.6), transparent 70%),
+    #120a24;
+}
+.proj-bg-medianoche {
+  background:
+    radial-gradient(80% 60% at 50% 0%, rgb(59 130 246 / 0.28), transparent 70%),
+    linear-gradient(180deg, #070b1a 0%, #02030a 100%);
+}
+.proj-bg-aurora {
+  background:
+    radial-gradient(50% 60% at 20% 20%, rgb(45 212 191 / 0.45), transparent 70%),
+    radial-gradient(55% 60% at 80% 30%, rgb(129 140 248 / 0.45), transparent 70%),
+    radial-gradient(60% 50% at 50% 100%, rgb(168 85 247 / 0.35), transparent 70%),
+    #050816;
+}
+.proj-bg-oceano {
+  background:
+    radial-gradient(70% 70% at 70% 20%, rgb(14 165 233 / 0.45), transparent 70%),
+    linear-gradient(160deg, #031b34 0%, #020a17 100%);
+}
+.proj-bg-bosque {
+  background:
+    radial-gradient(70% 70% at 25% 15%, rgb(74 222 128 / 0.3), transparent 70%),
+    linear-gradient(160deg, #06210f 0%, #020b05 100%);
+}
+.proj-bg-brasas {
+  background:
+    radial-gradient(70% 60% at 50% 110%, rgb(249 115 22 / 0.6), transparent 70%),
+    radial-gradient(40% 40% at 85% 15%, rgb(239 68 68 / 0.35), transparent 70%),
+    #1a0703;
+}
+.proj-bg-rosa {
+  background:
+    radial-gradient(60% 70% at 20% 20%, rgb(244 114 182 / 0.5), transparent 70%),
+    radial-gradient(60% 70% at 90% 90%, rgb(251 113 133 / 0.35), transparent 70%),
+    #1e0614;
+}
+.proj-bg-dorado {
+  background:
+    radial-gradient(60% 60% at 50% 0%, rgb(251 191 36 / 0.45), transparent 70%),
+    radial-gradient(60% 60% at 100% 100%, rgb(217 119 6 / 0.3), transparent 70%),
+    #1a1103;
+}
+.proj-bg-grafito {
+  background:
+    radial-gradient(70% 70% at 50% 0%, rgb(255 255 255 / 0.08), transparent 70%),
+    #101216;
+}
+.proj-bg-amanecer {
+  background:
+    radial-gradient(70% 60% at 50% 110%, rgb(251 146 60 / 0.55), transparent 70%),
+    radial-gradient(70% 70% at 15% 0%, rgb(186 230 253 / 0.9), transparent 70%),
+    linear-gradient(180deg, #fdf2e9 0%, #fde3c8 100%);
+}
+.proj-bg-particulas,
+.proj-bg-estrellas {
+  background: radial-gradient(80% 70% at 50% 0%, rgb(139 92 246 / 0.25), transparent 70%), #05060c;
+}
+
+.proj-surface {
+  container-type: size;
+}
+.proj-lyrics {
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+  color: #fff;
+  text-shadow: 0 0.06em 0.35em rgb(0 0 0 / 0.55);
+}
+.proj-light .proj-lyrics {
+  color: #2a1606;
+  text-shadow: 0 0.04em 0.3em rgb(255 255 255 / 0.6);
+}
+.proj-fade {
+  animation: proj-fade 600ms ease both;
+}
+@keyframes proj-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .proj-fade {
+    animation-duration: 1ms;
+  }
+}
+
+/* Escenario: líneas de acordes. Cada segmento es una columna "acorde sobre texto". */
+.chord-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.chord-seg {
+  display: inline-flex;
+  flex-direction: column;
+}
+.chord-seg > .chord {
+  padding-right: 0.6em;
+  font-weight: 700;
+  color: var(--accent-ink);
+  line-height: 1.15;
+  min-height: 1.15em;
+  white-space: pre;
+}
+.chord-seg > .lyric {
+  white-space: pre;
+}

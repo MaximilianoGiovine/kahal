@@ -20,6 +20,7 @@ import {
   Menu,
   MonitorPlay,
   Newspaper,
+  Presentation,
   Settings,
   UserRound,
   Users,
@@ -60,6 +61,7 @@ const MAIN: NavItem[] = [
   { href: '/app/articulos', label: 'Artículos', icon: BookOpen },
   { href: '/app/en-vivo', label: 'En vivo', icon: MonitorPlay, mobile: true },
   { href: '/app/oracion', label: 'Oración', icon: HandHeart },
+  { href: '/app/escenario', label: 'Escenario', icon: Presentation, show: can.worship },
   { href: '/app/citas', label: 'Citas', icon: CalendarClock, mobile: true },
 ];
 
@@ -345,7 +347,7 @@ function Sidebar() {
       )}
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
-        {church && MAIN.map(link)}
+        {church && MAIN.filter((i) => !i.show || i.show(me)).map(link)}
         {church && admin.length > 0 && (
           <>
             <p className="px-3.5 pt-6 pb-2 text-[11px] font-medium tracking-wider text-subtle uppercase">Administración</p>

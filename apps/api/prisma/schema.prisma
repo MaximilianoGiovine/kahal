@@ -27,6 +27,9 @@ enum Permission {
   CHURCH_SETTINGS
   ACTIVITY_VIEW
   PRAYER_MANAGE
+  WORSHIP_VIEW
+  WORSHIP_OPERATE
+  WORSHIP_MANAGE
 }
 
 /// Áreas que una iglesia puede separar por sede. Las demás quedan compartidas.
@@ -297,32 +300,37 @@ model Church {
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 
-  campuses       Campus[]
-  users          User[]
-  roles          ChurchRole[]
-  members        Member[]
-  memberStatuses MemberStatus[]
-  families       Family[]
-  ministries     Ministry[]
-  accounts       FinanceAccount[]
-  categories     FinanceCategory[]
-  transactions   Transaction[]
-  announcements  Announcement[]
-  events         Event[]
-  streams        LiveStream[]
-  availability   Availability[]
-  appointments   Appointment[]
-  articles       Article[]
-  activity       ActivityLog[]
-  churchRequests ChurchRequest[]
-  agreements     ChurchAgreement[]
-  subscriptions  ChurchSubscription[]
-  donations      ChurchDonation[]
-  facebookPage   FacebookPage?
-  chatMessages   LiveChatMessage[]
-  chatLogs       LiveChatLog[]
-  prayerRequests PrayerRequest[]
-  instagram      InstagramAccount?
+  campuses             Campus[]
+  users                User[]
+  roles                ChurchRole[]
+  members              Member[]
+  memberStatuses       MemberStatus[]
+  families             Family[]
+  ministries           Ministry[]
+  accounts             FinanceAccount[]
+  categories           FinanceCategory[]
+  transactions         Transaction[]
+  announcements        Announcement[]
+  events               Event[]
+  streams              LiveStream[]
+  availability         Availability[]
+  appointments         Appointment[]
+  articles             Article[]
+  activity             ActivityLog[]
+  churchRequests       ChurchRequest[]
+  agreements           ChurchAgreement[]
+  subscriptions        ChurchSubscription[]
+  donations            ChurchDonation[]
+  facebookPage         FacebookPage?
+  chatMessages         LiveChatMessage[]
+  chatLogs             LiveChatLog[]
+  prayerRequests       PrayerRequest[]
+  instagram            InstagramAccount?
+  worshipSongs         WorshipSong[]
+  worshipMedia         WorshipMedia[]
+  worshipServices      WorshipService[]
+  worshipLook          WorshipAppearance?
+  worshipQuickMessages WorshipQuickMessages[]
 
   @@index([deletionScheduledFor])
 }
@@ -510,14 +518,15 @@ model User {
   announcements          Announcement[]
   events                 Event[]
   availability           Availability[]
-  hostedAppointments     Appointment[]      @relation("AppointmentHost")
-  requestedAppointments  Appointment[]      @relation("AppointmentRequester")
+  hostedAppointments     Appointment[]          @relation("AppointmentHost")
+  requestedAppointments  Appointment[]          @relation("AppointmentRequester")
   articles               Article[]
   platformPosts          PlatformPost[]
   activity               ActivityLog[]
   reviewedChurchRequests ChurchRequest[]
   chatMessages           LiveChatMessage[]
   prayerRequests         PrayerRequest[]
+  worshipQuickMessages   WorshipQuickMessages[]
 
   @@index([churchId, status])
 }
@@ -1040,4 +1049,139 @@ model ChurchSubscription {
 
   @@index([churchId, status])
   @@index([status])
+}
+
+// Escenario: letras, acordes y medios para el culto
+
+enum WorshipMediaKind {
+  VIDEO
+  AUDIO
+  IMAGE
+  DOCUMENT
+}
+
+/// Las presentaciones se convierten a imágenes después de subirlas.
+enum WorshipMediaStatus {
+  /// Con almacenamiento S3/R2, el navegador lo está subiendo directo al bucket.
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+}
+
+/// Para qué se subió: define dónde aparece en Escenario.
+enum WorshipMediaPurpose {
+  SERVICE_VIDEO
+  TRACK
+  BACKGROUND
+  LOGO
+  PRESENTATION
+}
+
+enum WorshipItemKind {
+  SONG
+  VIDEO
+  SLIDES
+}
+
+/// Canción de Escenario. La letra y los acordes son un solo texto; las partes se derivan al leer.
+model WorshipSong {
+  id        String        @id @default(cuid())
+  churchId  String
+  church    Church        @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  title     String
+  author    String?
+  /// Tono original: C, C#, D, Eb, E, F, F#, G, Ab, A, Bb o B.
+  key       String        @default("C")
+  text      String
+  /// Pista de audio opcional que suena sin cubrir la letra.
+  trackId   String?
+  track     WorshipMedia? @relation("WorshipSongTrack", fields: [trackId], references: [id], onDelete: SetNull)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  items WorshipServiceItem[]
+
+  @@index([churchId, title])
+}
+
+/// Archivo de Escenario: video del servicio, pista de una canción o fondo/logo de la proyección.
+model WorshipMedia {
+  id         String              @id @default(cuid())
+  churchId   String
+  church     Church              @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  kind       WorshipMediaKind
+  purpose    WorshipMediaPurpose
+  name       String
+  storageKey String
+  mime       String
+  size       Int
+  /// Presentaciones: estado de la conversión, cantidad de diapositivas y formato de sus imágenes.
+  status     WorshipMediaStatus  @default(READY)
+  pageCount  Int?
+  slideExt   String?
+  error      String?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @default(now()) @updatedAt
+
+  songs  WorshipSong[]        @relation("WorshipSongTrack")
+  items  WorshipServiceItem[]
+  logoOf WorshipAppearance[]  @relation("WorshipLogo")
+
+  @@index([churchId, purpose])
+}
+
+model WorshipService {
+  id        String    @id @default(cuid())
+  churchId  String
+  church    Church    @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  name      String
+  date      DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  items WorshipServiceItem[]
+
+  @@index([churchId, date])
+}
+
+model WorshipServiceItem {
+  id        String          @id @default(cuid())
+  serviceId String
+  service   WorshipService  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  position  Int
+  kind      WorshipItemKind
+  songId    String?
+  song      WorshipSong?    @relation(fields: [songId], references: [id], onDelete: Cascade)
+  mediaId   String?
+  media     WorshipMedia?   @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId, position])
+  @@index([songId])
+  @@index([mediaId])
+}
+
+/// Fondo y logo de la proyección: uno por iglesia, común a todas las canciones.
+model WorshipAppearance {
+  churchId   String        @id
+  church     Church        @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  /// Fondo predefinido o "media:{id}" para una imagen o video propio.
+  background String        @default("violeta")
+  /// Nombre debajo del logo. Vacío: sin nombre.
+  churchName String?
+  logoId     String?
+  logo       WorshipMedia? @relation("WorshipLogo", fields: [logoId], references: [id], onDelete: SetNull)
+  updatedAt  DateTime      @updatedAt
+}
+
+/// Avisos rápidos que cada músico deja listos para mandar al equipo durante el culto. Siguen a la persona en todos sus dispositivos.
+model WorshipQuickMessages {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  churchId  String
+  church    Church   @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  messages  String[]
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, churchId])
 }

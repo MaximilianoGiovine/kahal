@@ -18,6 +18,11 @@ export const can = {
   allAppointments: (u: Subject) => hasPermission(u, 'APPOINTMENTS_ALL'),
   activity: (u: Subject) => hasPermission(u, 'ACTIVITY_VIEW'),
   prayers: (u: Subject) => hasPermission(u, 'PRAYER_MANAGE'),
+  worship: (u: Subject) => hasPermission(u, 'WORSHIP_VIEW', 'WORSHIP_OPERATE', 'WORSHIP_MANAGE'),
+  /** Manejar la proyección en vivo, sin poder cambiar lo preparado. */
+  worshipOperate: (u: Subject) => hasPermission(u, 'WORSHIP_OPERATE', 'WORSHIP_MANAGE'),
+  /** Agregar, quitar o modificar servicios, canciones, archivos y apariencia. */
+  worshipManage: (u: Subject) => hasPermission(u, 'WORSHIP_MANAGE'),
   churchSettings: (u: Subject) => hasPermission(u, 'CHURCH_SETTINGS'),
   viewUsers: (u: Subject) => hasPermission(u, 'USERS_VIEW'),
   manageUsers: (u: Subject) => hasPermission(u, 'USERS_MANAGE'),
@@ -55,6 +60,14 @@ export const PERMISSION_GROUPS: { label: string; items: { value: Permission; lab
     items: [{ value: 'PRAYER_MANAGE', label: 'Equipo de oración', help: 'Ve todas las peticiones con el nombre de quien las pidió, y las archiva o elimina' }],
   },
   {
+    label: 'Escenario',
+    items: [
+      { value: 'WORSHIP_VIEW', label: 'Músicos', help: 'Ve las canciones con acordes y la vista de músicos, y manda avisos al equipo durante el culto. No puede cambiar nada' },
+      { value: 'WORSHIP_OPERATE', label: 'Operar la proyección', help: 'Maneja la proyección en vivo (siguiente, pantalla en blanco, videos), sin poder cambiar lo preparado' },
+      { value: 'WORSHIP_MANAGE', label: 'Preparar Escenario', help: 'Agrega, quita y modifica servicios, canciones, videos, presentaciones, fondo y logo' },
+    ],
+  },
+  {
     label: 'Citas',
     items: [
       { value: 'APPOINTMENTS_HOST', label: 'Recibir citas', help: 'Aparece en la lista para agendar y configura su disponibilidad' },
@@ -81,4 +94,6 @@ export const PERMISSION_IMPLIES: Partial<Record<Permission, Permission[]>> = {
   FINANCE_EDIT: ['FINANCE_VIEW'],
   USERS_MANAGE: ['USERS_VIEW'],
   ROLES_MANAGE: ['USERS_VIEW'],
+  WORSHIP_OPERATE: ['WORSHIP_VIEW'],
+  WORSHIP_MANAGE: ['WORSHIP_OPERATE', 'WORSHIP_VIEW'],
 };

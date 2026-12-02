@@ -95,13 +95,54 @@ Se agregan en *Environment variables* del stack y se aplican con **Update the st
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Notificaciones push en Android y iPhone. Genéralas una sola vez con `npx web-push generate-vapid-keys`; si las cambias, cada dispositivo tiene que volver a activarlas. Requieren HTTPS. Opcional: `VAPID_SUBJECT` (por defecto, `mailto:` + `SUPERADMIN_EMAIL`). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Ingresar con Google (ver abajo). |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Ingresar con Apple (ver abajo). |
-| `STORAGE_DRIVER=s3` + `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Guardar archivos en AWS S3 / Cloudflare R2 / Backblaze en vez del disco del servidor. |
+| `STORAGE_DRIVER=s3` + `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Guardar archivos en Cloudflare R2 (o AWS S3 / Backblaze) en vez del disco del servidor (ver abajo). |
 | `YOUTUBE_API_KEY` | Publicar sola la transmisión cuando el canal de YouTube de una iglesia empieza a emitir (ver abajo). |
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Lo mismo para Twitch (ver abajo). |
 | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Lo mismo para las páginas de Facebook que cada iglesia conecte (ver abajo). |
 | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | Mostrar las últimas publicaciones de Instagram en la página de cada iglesia que conecte su cuenta (ver abajo). |
 | `DEMO_STREAM_URL` | Link de YouTube/Facebook/Twitch para las transmisiones de la demo. |
 | `HTTP_PORT` / `HTTPS_PORT` | Cambiar los puertos 80 / 443. |
+
+### Archivos en Cloudflare R2 (opcional)
+
+Con R2, los archivos de las iglesias (logos, imágenes, comprobantes, videos, pistas y presentaciones de Escenario) se guardan en Cloudflare en vez del disco del servidor. Los videos y diapositivas de Escenario suben y se reproducen **directo entre el navegador y Cloudflare**, sin pasar por el servidor, y R2 no cobra la salida de datos. Kahal sigue controlando quién ve cada archivo: entrega enlaces temporales firmados, nunca públicos.
+
+1. **Crear el bucket.** En el panel de Cloudflare → **R2 Object Storage** → **Create bucket**. Nombre, por ejemplo, `kahal`. Ubicación: *Automatic*. **No** actives el acceso público.
+2. **Permitir subidas desde Kahal (CORS).** En el bucket → **Settings** → **CORS Policy** → **Edit**, pega esto con la dirección de tu Kahal (la misma de `SITE_ADDRESS`, con `https://`):
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://203-0-113-10.sslip.io"],
+       "AllowedMethods": ["GET", "PUT", "HEAD"],
+       "AllowedHeaders": ["content-type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   Si usas dominio propio y también `www`, agrega las dos direcciones en `AllowedOrigins`.
+3. **Crear la clave de acceso.** En **R2 Object Storage** → **Manage R2 API Tokens** (o *API* → *Manage API tokens*) → **Create API token**: permiso **Object Read & Write**, aplicado solo al bucket `kahal`. Cloudflare muestra una vez el *Access Key ID* y el *Secret Access Key*: cópialos.
+4. **Variables del stack:**
+
+   | Variable | Valor |
+   |---|---|
+   | `STORAGE_DRIVER` | `s3` |
+   | `S3_ENDPOINT` | `https://<ID de cuenta>.r2.cloudflarestorage.com` (el ID está en la página de R2, a la derecha) |
+   | `S3_REGION` | `auto` |
+   | `S3_BUCKET` | `kahal` |
+   | `S3_ACCESS_KEY` | el *Access Key ID* |
+   | `S3_SECRET_KEY` | el *Secret Access Key* |
+
+5. **Si Kahal ya tenía archivos en el disco**, cópialos al bucket **antes** de cambiar `STORAGE_DRIVER`. Agrega primero solo las variables `S3_*` (dejando `STORAGE_DRIVER` sin tocar), actualiza el stack y corre en la consola del contenedor `kahal-api-1` (Portainer → *Containers* → `kahal-api-1` → **Console**):
+
+   ```sh
+   npm run storage:migrate
+   ```
+
+   Copia todo con la misma ruta, no borra nada del disco y se puede repetir. Cuando termine sin errores, pon `STORAGE_DRIVER=s3` y actualiza el stack. Conviene conservar el volumen `uploads` unos días como respaldo.
+
+Si al subir un video aparece *"No se pudo subir al almacenamiento… configuración CORS"*, revisa que la dirección del paso 2 sea exactamente la que ves en el navegador (con `https://` y sin barra al final).
 
 ### Transmisiones automáticas (opcional)
 

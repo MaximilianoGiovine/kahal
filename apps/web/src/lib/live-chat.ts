@@ -25,7 +25,7 @@ const MAX_MESSAGES = 300;
 const sortByDate = (list: ChatMessage[]) => list.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(-MAX_MESSAGES);
 
 /** Lee eventos SSE de un cuerpo de respuesta y llama a `onEvent` con cada uno. */
-async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (type: string, data: string) => void) {
+export async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (type: string, data: string) => void) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
