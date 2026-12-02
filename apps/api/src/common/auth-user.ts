@@ -28,6 +28,8 @@ const IMPLIES: Partial<Record<Permission, Permission[]>> = {
   FINANCE_EDIT: [Permission.FINANCE_VIEW],
   USERS_MANAGE: [Permission.USERS_VIEW],
   ROLES_MANAGE: [Permission.USERS_VIEW],
+  WORSHIP_OPERATE: [Permission.WORSHIP_VIEW],
+  WORSHIP_MANAGE: [Permission.WORSHIP_OPERATE, Permission.WORSHIP_VIEW],
 };
 
 /** Agrega los permisos implícitos y quita duplicados. */

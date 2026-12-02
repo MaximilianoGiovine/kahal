@@ -34,6 +34,7 @@ import { PushModule } from './push/push.module';
 import { RolesModule } from './roles/roles.module';
 import { CampusGoneFilter } from './common/campus-gone.filter';
 import { UsersModule } from './users/users.module';
+import { WorshipModule } from './worship/worship.module';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { UsersModule } from './users/users.module';
     ArticlesModule,
     PlatformPostsModule,
     PrayersModule,
+    WorshipModule,
     LegalModule,
     BillingModule,
     AdminModule,

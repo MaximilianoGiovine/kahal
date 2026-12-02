@@ -16,8 +16,14 @@
 	@www vars_regexp www {host} ^www\.(.+)$
 	redir @www https://{re.www.1}{uri} permanent
 
-	request_body {
+	# Los videos y fondos de Escenario pesan más que el resto de las subidas.
+	@worshipMedia path /api/worship/media
+	@regularBody not path /api/worship/media
+	request_body @regularBody {
 		max_size 15MB
+	}
+	request_body @worshipMedia {
+		max_size 520MB
 	}
 
 	header {
@@ -29,6 +35,14 @@
 
 	# Chat en vivo (SSE): sin compresión, que retiene los eventos, y entregando cada uno apenas llega.
 	handle /api/live-chat/events/* {
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For {client_ip}
+			flush_interval -1
+		}
+	}
+
+	# Estado en vivo de Escenario para los músicos (SSE): igual que el chat.
+	handle /api/worship/live/* {
 		reverse_proxy api:4000 {
 			header_up X-Forwarded-For {client_ip}
 			flush_interval -1

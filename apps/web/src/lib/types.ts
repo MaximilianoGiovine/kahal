@@ -16,7 +16,10 @@ export type Permission =
   | 'ROLES_MANAGE'
   | 'CHURCH_SETTINGS'
   | 'ACTIVITY_VIEW'
-  | 'PRAYER_MANAGE';
+  | 'PRAYER_MANAGE'
+  | 'WORSHIP_VIEW'
+  | 'WORSHIP_OPERATE'
+  | 'WORSHIP_MANAGE';
 
 /** Roles asignados a un usuario, tal como los devuelve la API. */
 export type UserRoles = { role: { id: string; name: string } }[];

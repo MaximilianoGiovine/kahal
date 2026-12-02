@@ -16,6 +16,12 @@ COPY prisma ./prisma
 RUN npm ci --omit=dev && npx prisma generate && npm cache clean --force
 
 FROM base AS runtime
+# Escenario: LibreOffice convierte PowerPoint a PDF y Poppler pasa cada página a imagen.
+# Carlito y Caladea tienen las mismas medidas que Calibri y Cambria: las diapositivas no se desarman.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libreoffice-impress-nogui poppler-utils \
+     fonts-dejavu-core fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core \
+  && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=4000 \
     UPLOAD_DIR=/data/uploads
