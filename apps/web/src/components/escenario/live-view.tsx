@@ -328,7 +328,7 @@ export function LiveView({
           </div>
         )}
         <StageToolbar settings={settings} songId={song?.id} songKey={song?.key} zoom={false} className="mb-3" />
-        <StageView items={items} serviceItems={bundle.service.items} state={state} settings={settings} baseSize={17} />
+        <StageView items={items} serviceItems={bundle.service.items} state={state} settings={settings} baseSize={17} layout="card" />
       </Card>
     </div>
   );

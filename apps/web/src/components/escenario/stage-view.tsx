@@ -97,9 +97,10 @@ export function StageToolbar({ settings, songId, songKey, zoom = true, className
 const PROJ_LABEL = { lyrics: 'letra', video: 'video', logo: 'logo', slide: 'diapositiva' } as const;
 
 /**
- * Vista de los músicos: la parte actual grande con acordes y, debajo, lo que sigue.
- * Con `fullSong` (la vista de los músicos) muestra la canción completa y resalta la parte que se proyecta:
- * la hoja queda quieta y solo cambia la parte marcada. Las tarjetas del control y de Preparar usan la versión compacta.
+ * Vista de los músicos: la canción completa con la parte que se proyecta resaltada (la hoja queda quieta y solo
+ * cambia la parte marcada) y, si lo que sigue es otro elemento, cuál es.
+ * `page`: la vista de los músicos, que se desplaza con la página. `card`: las tarjetas del control y de Preparar,
+ * donde la hoja tiene su propio desplazamiento para no mover la página del operador.
  */
 export function StageView({
   items,
@@ -107,7 +108,7 @@ export function StageView({
   state,
   settings,
   baseSize = 21,
-  fullSong = false,
+  layout = 'page',
   className,
 }: {
   items: LiveItem[];
@@ -116,8 +117,7 @@ export function StageView({
   settings: Settings;
   /** Tamaño de letra al 100 %, en píxeles. */
   baseSize?: number;
-  /** Canción completa con la parte actual resaltada, en vez de solo la parte actual. */
-  fullSong?: boolean;
+  layout?: 'page' | 'card';
   className?: string;
 }) {
   const item = items[state.itemIndex];
@@ -138,8 +138,6 @@ export function StageView({
     );
   }
 
-  const section = item.kind === 'song' ? item.sections[state.sectionIndex] : undefined;
-  const nextSong = next.kind === 'section' ? song : null;
 
   return (
     <div className={clsx('relative', className)} style={{ fontSize: baseSize * scale }}>
@@ -148,7 +146,7 @@ export function StageView({
           className={clsx(
             'bg-accent-gradient proj-fade z-10 rounded-xl px-4 py-3 text-center text-[0.9em] font-semibold text-accent-fg shadow-lg',
             // Con la canción completa el músico puede haber bajado: el aviso queda fijo debajo de la barra.
-            fullSong ? 'sticky top-32 mb-2' : 'absolute inset-x-0 top-0',
+            layout === 'page' ? 'sticky top-32 mb-2' : 'absolute inset-x-0 top-0',
           )}
           role="status"
         >
@@ -164,26 +162,8 @@ export function StageView({
         <Badge tone={proj.kind === 'lyrics' ? 'accent' : 'neutral'}>Congregación: {PROJ_LABEL[proj.kind]}</Badge>
       </div>
 
-      {item.kind === 'song' && fullSong && (
-        <FullSong sections={item.sections} current={state.sectionIndex} itemIndex={state.itemIndex} view={view} songKey={song?.key ?? 'C'} shift={shift} />
-      )}
-
-      {item.kind === 'song' && !fullSong && (
-        <div className="mt-3 rounded-2xl border-2 border-accent/70 bg-surface-2 px-4 py-3 shadow-glow">
-          {section ? (
-            <>
-              <p className="mb-2 flex items-center gap-2 text-[0.6em] font-semibold tracking-[0.15em] text-accent-ink uppercase">
-                {section.label}
-                {section.type === 'intro' && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[0.9em] tracking-normal normal-case">solo músicos</span>}
-              </p>
-              <div className="font-medium">
-                <SectionBlock section={section} view={view} songKey={song?.key ?? 'C'} shift={shift} />
-              </div>
-            </>
-          ) : (
-            <p className="text-[0.75em] text-muted">Esta canción no tiene letra todavía.</p>
-          )}
-        </div>
+      {item.kind === 'song' && (
+        <FullSong sections={item.sections} current={state.sectionIndex} itemIndex={state.itemIndex} view={view} songKey={song?.key ?? 'C'} shift={shift} contained={layout === 'card'} />
       )}
 
       {item.kind === 'slides' && (
@@ -202,20 +182,14 @@ export function StageView({
         </div>
       )}
 
-      {!(fullSong && next.kind === 'section') && (
+      {/* La parte siguiente ya está en la hoja: solo se avisa cuando sigue otro elemento. */}
+      {next.kind !== 'section' && (
         <div className="mt-3 rounded-2xl border border-border px-4 py-3 opacity-50">
           {next.kind === 'slide' ? (
             <>
               <p className="mb-1.5 text-[0.55em] font-semibold tracking-[0.15em] uppercase">Siguiente · Diapositiva {next.index + 1}</p>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={slideUrl(next.item.mediaId, next.index)} alt="" className="aspect-video w-1/2 rounded-md bg-black object-contain" />
-            </>
-          ) : next.kind === 'section' ? (
-            <>
-              <p className="mb-1 text-[0.55em] font-semibold tracking-[0.15em] uppercase">Siguiente · {next.section.label}</p>
-              <div className="text-[0.85em]">
-                <SectionBlock section={next.section} view={view} songKey={nextSong?.key ?? 'C'} shift={shift} maxLines={2} />
-              </div>
             </>
           ) : next.kind === 'item' ? (
             <p className="text-[0.8em] font-medium">
@@ -234,24 +208,37 @@ export function StageView({
 const TOP_COVER = 140;
 const BOTTOM_COVER = 130;
 
+/** Margen que se deja sobre la parte en pantalla al desplazar la hoja dentro de una tarjeta. */
+const BOX_GAP = 8;
+
+/** Arriba y abajo de un área visible: ¿la parte se ve? Si es más alta que el área, alcanza con ver su comienzo. */
+const isVisible = (rect: DOMRect, top: number, bottom: number) => rect.top >= top && (rect.height <= bottom - top ? rect.bottom <= bottom : rect.top < bottom);
+
 /**
- * La canción completa para los músicos, con la parte que ve la congregación resaltada.
- * Si esa parte queda fuera de la pantalla, la hoja se desplaza para mostrarla arriba; si se ve, no se mueve.
+ * La canción completa con la parte que ve la congregación resaltada.
+ * Si esa parte queda fuera de la vista, la hoja se desplaza para mostrarla arriba; si se ve, no se mueve.
+ * Con `contained` (tarjetas del control y de Preparar) se desplaza solo la hoja, dentro de la tarjeta.
  */
-function FullSong({ sections, current, itemIndex, view, songKey, shift }: { sections: Section[]; current: number; itemIndex: number; view: ChordView; songKey: Key; shift: number }) {
+function FullSong({ sections, current, itemIndex, view, songKey, shift, contained }: { sections: Section[]; current: number; itemIndex: number; view: ChordView; songKey: Key; shift: number; contained: boolean }) {
   const refs = useRef<(HTMLElement | null)[]>([]);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = refs.current[current];
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const fits = rect.height <= window.innerHeight - TOP_COVER - BOTTOM_COVER;
-    const hidden = rect.top < TOP_COVER || (fits ? rect.bottom > window.innerHeight - BOTTOM_COVER : rect.top > window.innerHeight - BOTTOM_COVER);
-    if (hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [current, itemIndex]);
+    if (contained) {
+      const area = box.current;
+      if (!area) return;
+      const bounds = area.getBoundingClientRect();
+      if (!isVisible(rect, bounds.top, bounds.bottom)) area.scrollTo({ top: area.scrollTop + rect.top - bounds.top - BOX_GAP, behavior: 'smooth' });
+      return;
+    }
+    if (!isVisible(rect, TOP_COVER, window.innerHeight - BOTTOM_COVER)) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [current, itemIndex, contained]);
 
   if (!sections.length) return <p className="mt-3 text-[0.75em] text-muted">Esta canción no tiene letra todavía.</p>;
   return (
-    <div className="mt-3 space-y-2">
+    <div ref={box} className={clsx('mt-3 space-y-2', contained && 'max-h-[min(32rem,60vh)] overflow-y-auto overscroll-contain pr-1')}>
       {sections.map((s) => {
         const active = s.i === current;
         return (

@@ -230,7 +230,7 @@ export function PrepareView({ serviceId, bundle }: { serviceId: string; bundle: 
         <Card className="p-4">
           <h2 className="font-display mb-3 font-semibold">Músicos</h2>
           <StageToolbar settings={settings} songId={previewSong?.id} songKey={previewSong?.key} zoom={false} className="mb-3" />
-          <StageView items={liveItems} serviceItems={previewItems} state={previewState} settings={settings} baseSize={16} />
+          <StageView items={liveItems} serviceItems={previewItems} state={previewState} settings={settings} baseSize={16} layout="card" />
         </Card>
       </div>
     </div>
