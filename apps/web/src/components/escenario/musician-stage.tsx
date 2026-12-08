@@ -16,7 +16,7 @@ import { useMe } from '@/lib/session';
 import { StageToolbar, StageView } from './stage-view';
 
 /**
- * Vista de los músicos: sigue la parte actual que maneja el operador y permite avisar al resto del equipo.
+ * Vista de los músicos: la canción completa con la parte que maneja el operador resaltada, y avisos al resto del equipo.
  * Se usa dentro de la app (Escenario → Servicios → Abrir) y en la ruta sin menú. Puede ocupar toda la pantalla
  * sin salir de Kahal.
  */
@@ -93,12 +93,12 @@ export function MusicianStage({ serviceId, standalone = false }: { serviceId: st
 
         <div className="relative">
           {team && (
-            <div className="proj-fade absolute inset-x-0 top-3 z-10 flex items-center justify-center gap-2 rounded-xl border border-info/50 bg-surface-solid px-4 py-3 text-center font-semibold shadow-lg" role="status">
+            <div className="proj-fade sticky top-32 z-30 mt-3 -mb-12 flex items-center justify-center gap-2 rounded-xl border border-info/50 bg-surface-solid px-4 py-3 text-center font-semibold shadow-lg" role="status">
               <Megaphone className="size-4 shrink-0 text-info" />
               <span className="text-muted">{team.userId === me?.id ? 'Tú' : team.name}:</span> {team.text}
             </div>
           )}
-          <StageView items={items} serviceItems={bundle.service.items} state={state} settings={settings} className="mt-4" />
+          <StageView items={items} serviceItems={bundle.service.items} state={state} settings={settings} fullSong className="mt-4" />
         </div>
 
         {/* En el teléfono, dentro de la app, deja lugar a la barra de navegación inferior. */}

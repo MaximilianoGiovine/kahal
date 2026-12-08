@@ -7,6 +7,7 @@ import { ErrorState, Loading } from '@/components/ui';
 import { HEARTBEAT_MS, openChannel, type ControlMessage, type ProjectorMessage } from '@/lib/escenario/channel';
 import { toLiveItems, useBundle, useLiveFeed, useWakeLock } from '@/lib/escenario/hooks';
 import { clampState, INITIAL_STATE, projState, type LiveState } from '@/lib/escenario/live';
+import { otherScreen, screenDetails, screensPermission } from '@/lib/escenario/screens';
 
 /** Sin noticias del control por este canal durante este tiempo, se usa el estado que llega por internet. */
 const LOCAL_TIMEOUT_MS = 4000;
@@ -89,57 +90,55 @@ export default function ProjectorPage({ params }: { params: Promise<{ id: string
         }
       : null;
 
+  // Pantalla completa del documento, o la de la ventana entera (abierta así por el control, o con F11).
   const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement);
+    const media = window.matchMedia('(display-mode: fullscreen)');
+    const onChange = () => setFullscreen(!!document.fullscreenElement || media.matches);
+    onChange();
     document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
+    media.addEventListener('change', onChange);
+    window.addEventListener('resize', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      media.removeEventListener('change', onChange);
+      window.removeEventListener('resize', onChange);
+    };
   }, []);
 
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
   if (!bundle) return <Loading />;
 
   return (
-    <div className="fixed inset-0 bg-black" onDoubleClick={() => toggleFullscreen()} style={{ cursor: fullscreen ? 'none' : undefined }}>
+    // Un clic en cualquier parte pasa a pantalla completa: el navegador exige un gesto en esta misma ventana.
+    <div className="fixed inset-0 bg-black" onClick={() => !fullscreen && void projectorFullscreen()} style={{ cursor: fullscreen ? 'none' : 'pointer' }}>
       <ProjectionSurface appearance={bundle.appearance} proj={proj} video={videoSource} rounded={false} className="h-full w-full" />
       {!fullscreen && (
         <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-center gap-3 bg-gradient-to-t from-black/80 to-transparent p-4 text-sm text-white/80">
-          <button onClick={() => void projectorFullscreen()} className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 font-medium text-white backdrop-blur hover:bg-white/25">
+          <span className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 font-medium text-white backdrop-blur">
             <Maximize className="size-4" />
-            Pantalla completa
-          </button>
+            Haz clic para pantalla completa
+          </span>
           <span>{localActive ? 'Conectada al control' : feed.connected ? 'Siguiendo el culto por internet' : 'Esperando al control…'}</span>
-          <span className="hidden text-white/50 sm:inline">Lleva esta ventana al proyector y pulsa Pantalla completa (o doble clic).</span>
+          <span className="hidden text-white/50 sm:inline">Esc sale de la pantalla completa.</span>
         </div>
       )}
     </div>
   );
 }
 
-function toggleFullscreen() {
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-  else void document.documentElement.requestFullscreen().catch(() => {});
-}
-
 /**
- * Pantalla completa en el segundo monitor si el navegador permite elegirlo (Chrome y Edge, con permiso).
- * Si no, en la pantalla donde esté la ventana.
+ * Pantalla completa. La ventana ya suele estar en el proyector (el control la abre ahí): se usa su pantalla.
+ * Si quedó en la principal y hay permiso para elegir pantalla, va a la otra.
  */
 async function projectorFullscreen() {
-  const w = window as Window & { getScreenDetails?: () => Promise<{ screens: (ScreenDetailed & { isPrimary: boolean })[]; currentScreen: ScreenDetailed }> };
-  try {
-    if (w.getScreenDetails) {
-      const details = await w.getScreenDetails();
-      const target = details.screens.find((s) => !s.isPrimary) ?? details.currentScreen;
-      await document.documentElement.requestFullscreen({ screen: target } as FullscreenOptions);
-      return;
+  const root = document.documentElement;
+  if ((await screensPermission()) === 'granted') {
+    const details = await screenDetails();
+    if (details?.currentScreen.isPrimary) {
+      const target = otherScreen(details);
+      if (target && (await root.requestFullscreen({ screen: target } as FullscreenOptions).then(() => true, () => false))) return;
     }
-  } catch {
-    /* sin permiso: pantalla actual */
   }
-  await document.documentElement.requestFullscreen().catch(() => {});
-}
-
-interface ScreenDetailed extends Screen {
-  label?: string;
+  await root.requestFullscreen().catch(() => {});
 }
