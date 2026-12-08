@@ -266,12 +266,12 @@ function FullSong({ sections, current, itemIndex, view, songKey, shift }: { sect
               active ? 'border-accent/70 bg-surface-2 shadow-glow' : 'border-transparent',
             )}
           >
-            <p className={clsx('mb-2 flex items-center gap-2 text-[0.6em] font-semibold tracking-[0.15em] uppercase', active ? 'text-accent-ink' : 'text-subtle')}>
+            <p className={clsx('mb-2 flex items-center gap-2 text-[0.6em] font-semibold tracking-[0.15em] uppercase', active ? 'text-accent-ink' : 'text-muted')}>
               {s.label}
               {s.type === 'intro' && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[0.9em] tracking-normal normal-case">solo músicos</span>}
               {active && <span className="rounded-full bg-accent px-2 py-0.5 text-[0.9em] tracking-normal text-accent-fg normal-case">en pantalla</span>}
             </p>
-            <div className={clsx(active ? 'font-medium' : 'text-muted')}>
+            <div className="font-medium">
               <SectionBlock section={s} view={view} songKey={songKey} shift={shift} />
             </div>
           </section>
