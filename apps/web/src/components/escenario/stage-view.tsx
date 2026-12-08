@@ -2,7 +2,7 @@
 
 import clsx from 'clsx';
 import { Minus, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui';
 import { slideUrl, type ServiceItem } from '@/lib/escenario/api';
 import { displayChord, hasChords, parseLine, transposeKey, type ChordView } from '@/lib/escenario/chords';
@@ -98,7 +98,8 @@ const PROJ_LABEL = { lyrics: 'letra', video: 'video', logo: 'logo', slide: 'diap
 
 /**
  * Vista de los músicos: la parte actual grande con acordes y, debajo, lo que sigue.
- * Se usa en la tarjeta de Músicos del control y en la ruta de la tablet.
+ * Con `fullSong` (la vista de los músicos) muestra la canción completa y resalta la parte que se proyecta:
+ * la hoja queda quieta y solo cambia la parte marcada. Las tarjetas del control y de Preparar usan la versión compacta.
  */
 export function StageView({
   items,
@@ -106,6 +107,7 @@ export function StageView({
   state,
   settings,
   baseSize = 21,
+  fullSong = false,
   className,
 }: {
   items: LiveItem[];
@@ -114,6 +116,8 @@ export function StageView({
   settings: Settings;
   /** Tamaño de letra al 100 %, en píxeles. */
   baseSize?: number;
+  /** Canción completa con la parte actual resaltada, en vez de solo la parte actual. */
+  fullSong?: boolean;
   className?: string;
 }) {
   const item = items[state.itemIndex];
@@ -140,7 +144,14 @@ export function StageView({
   return (
     <div className={clsx('relative', className)} style={{ fontSize: baseSize * scale }}>
       {message && (
-        <div className="bg-accent-gradient proj-fade absolute inset-x-0 top-0 z-10 rounded-xl px-4 py-3 text-center text-[0.9em] font-semibold text-accent-fg shadow-lg" role="status">
+        <div
+          className={clsx(
+            'bg-accent-gradient proj-fade z-10 rounded-xl px-4 py-3 text-center text-[0.9em] font-semibold text-accent-fg shadow-lg',
+            // Con la canción completa el músico puede haber bajado: el aviso queda fijo debajo de la barra.
+            fullSong ? 'sticky top-32 mb-2' : 'absolute inset-x-0 top-0',
+          )}
+          role="status"
+        >
           {message}
         </div>
       )}
@@ -153,7 +164,11 @@ export function StageView({
         <Badge tone={proj.kind === 'lyrics' ? 'accent' : 'neutral'}>Congregación: {PROJ_LABEL[proj.kind]}</Badge>
       </div>
 
-      {item.kind === 'song' && (
+      {item.kind === 'song' && fullSong && (
+        <FullSong sections={item.sections} current={state.sectionIndex} itemIndex={state.itemIndex} view={view} songKey={song?.key ?? 'C'} shift={shift} />
+      )}
+
+      {item.kind === 'song' && !fullSong && (
         <div className="mt-3 rounded-2xl border-2 border-accent/70 bg-surface-2 px-4 py-3 shadow-glow">
           {section ? (
             <>
@@ -187,28 +202,81 @@ export function StageView({
         </div>
       )}
 
-      <div className="mt-3 rounded-2xl border border-border px-4 py-3 opacity-50">
-        {next.kind === 'slide' ? (
-          <>
-            <p className="mb-1.5 text-[0.55em] font-semibold tracking-[0.15em] uppercase">Siguiente · Diapositiva {next.index + 1}</p>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={slideUrl(next.item.mediaId, next.index)} alt="" className="aspect-video w-1/2 rounded-md bg-black object-contain" />
-          </>
-        ) : next.kind === 'section' ? (
-          <>
-            <p className="mb-1 text-[0.55em] font-semibold tracking-[0.15em] uppercase">Siguiente · {next.section.label}</p>
-            <div className="text-[0.85em]">
-              <SectionBlock section={next.section} view={view} songKey={nextSong?.key ?? 'C'} shift={shift} maxLines={2} />
+      {!(fullSong && next.kind === 'section') && (
+        <div className="mt-3 rounded-2xl border border-border px-4 py-3 opacity-50">
+          {next.kind === 'slide' ? (
+            <>
+              <p className="mb-1.5 text-[0.55em] font-semibold tracking-[0.15em] uppercase">Siguiente · Diapositiva {next.index + 1}</p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={slideUrl(next.item.mediaId, next.index)} alt="" className="aspect-video w-1/2 rounded-md bg-black object-contain" />
+            </>
+          ) : next.kind === 'section' ? (
+            <>
+              <p className="mb-1 text-[0.55em] font-semibold tracking-[0.15em] uppercase">Siguiente · {next.section.label}</p>
+              <div className="text-[0.85em]">
+                <SectionBlock section={next.section} view={view} songKey={nextSong?.key ?? 'C'} shift={shift} maxLines={2} />
+              </div>
+            </>
+          ) : next.kind === 'item' ? (
+            <p className="text-[0.8em] font-medium">
+              Sigue {itemIcon(next.item)} {next.item.title}
+            </p>
+          ) : (
+            <p className="text-[0.8em] font-medium">Fin del servicio</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Espacio que tapan la barra superior y la de avisos de la vista de músicos. */
+const TOP_COVER = 140;
+const BOTTOM_COVER = 130;
+
+/**
+ * La canción completa para los músicos, con la parte que ve la congregación resaltada.
+ * Si esa parte queda fuera de la pantalla, la hoja se desplaza para mostrarla arriba; si se ve, no se mueve.
+ */
+function FullSong({ sections, current, itemIndex, view, songKey, shift }: { sections: Section[]; current: number; itemIndex: number; view: ChordView; songKey: Key; shift: number }) {
+  const refs = useRef<(HTMLElement | null)[]>([]);
+  useEffect(() => {
+    const el = refs.current[current];
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const fits = rect.height <= window.innerHeight - TOP_COVER - BOTTOM_COVER;
+    const hidden = rect.top < TOP_COVER || (fits ? rect.bottom > window.innerHeight - BOTTOM_COVER : rect.top > window.innerHeight - BOTTOM_COVER);
+    if (hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [current, itemIndex]);
+
+  if (!sections.length) return <p className="mt-3 text-[0.75em] text-muted">Esta canción no tiene letra todavía.</p>;
+  return (
+    <div className="mt-3 space-y-2">
+      {sections.map((s) => {
+        const active = s.i === current;
+        return (
+          <section
+            key={s.i}
+            ref={(el) => {
+              refs.current[s.i] = el;
+            }}
+            aria-current={active ? 'true' : undefined}
+            className={clsx(
+              'scroll-mt-36 rounded-2xl border-2 px-4 py-3 transition-colors duration-300',
+              active ? 'border-accent/70 bg-surface-2 shadow-glow' : 'border-transparent',
+            )}
+          >
+            <p className={clsx('mb-2 flex items-center gap-2 text-[0.6em] font-semibold tracking-[0.15em] uppercase', active ? 'text-accent-ink' : 'text-subtle')}>
+              {s.label}
+              {s.type === 'intro' && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[0.9em] tracking-normal normal-case">solo músicos</span>}
+              {active && <span className="rounded-full bg-accent px-2 py-0.5 text-[0.9em] tracking-normal text-accent-fg normal-case">en pantalla</span>}
+            </p>
+            <div className={clsx(active ? 'font-medium' : 'text-muted')}>
+              <SectionBlock section={s} view={view} songKey={songKey} shift={shift} />
             </div>
-          </>
-        ) : next.kind === 'item' ? (
-          <p className="text-[0.8em] font-medium">
-            Sigue {itemIcon(next.item)} {next.item.title}
-          </p>
-        ) : (
-          <p className="text-[0.8em] font-medium">Fin del servicio</p>
-        )}
-      </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

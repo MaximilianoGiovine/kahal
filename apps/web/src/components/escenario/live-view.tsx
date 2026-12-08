@@ -10,6 +10,7 @@ import { SlideStrip } from './slide-strip';
 import { HEARTBEAT_TIMEOUT_MS, openChannel, type ControlMessage, type ProjectorMessage } from '@/lib/escenario/channel';
 import { useLiveFeed, useLiveHotkeys, useStageSettings } from '@/lib/escenario/hooks';
 import { canBlank, canPrev, itemIcon, MESSAGE_MAX, nextLabel, projState, type LiveEvent, type LiveItem, type LiveState } from '@/lib/escenario/live';
+import { otherScreen, screenDetails, screenFeatures, screensPermission } from '@/lib/escenario/screens';
 import { ProjectionSurface, type VideoSource } from './projection-surface';
 import { StageToolbar, StageView } from './stage-view';
 
@@ -18,10 +19,47 @@ const QUICK_MESSAGES = ['Repetir coro', 'Subir medio tono', 'Más suave', 'Final
 export const stagePath = (serviceId: string) => `/escenario/${serviceId}`;
 export const projectorPath = (serviceId: string) => `/escenario/${serviceId}/proyeccion`;
 
-export function openProjector(serviceId: string) {
-  const win = window.open(projectorPath(serviceId), `kahal-proyeccion-${serviceId}`, 'popup,width=1280,height=720');
-  if (!win) toast.error('El navegador bloqueó la ventana. Permite las ventanas emergentes para Kahal.');
-  win?.focus();
+const WINDOWED = 'popup,width=1280,height=720';
+
+/**
+ * Abre la ventana del proyector. En Chrome y Edge, con permiso para administrar ventanas, se abre en la otra pantalla
+ * (el proyector) y en pantalla completa. La primera vez el navegador pide el permiso: la ventana se lleva a la otra
+ * pantalla al aceptarlo y queda a un clic de la pantalla completa; desde la vez siguiente se abre sola.
+ */
+export async function openProjector(serviceId: string) {
+  const url = projectorPath(serviceId);
+  const name = `kahal-proyeccion-${serviceId}`;
+  const blocked = () => toast.error('El navegador bloqueó la ventana. Permite las ventanas emergentes para Kahal.');
+  const noSecond = () => toast.message('No se detectó una segunda pantalla', { description: 'Conecta el proyector y elige "Extender" en la configuración de pantallas del equipo.' });
+
+  const permission = await screensPermission();
+  if (permission === 'granted') {
+    const details = await screenDetails();
+    const target = details && otherScreen(details);
+    // `fullscreen` abre la ventana ya en pantalla completa donde el navegador lo admite; si no, la ignora.
+    const win = window.open(url, name, target ? `popup,fullscreen,${screenFeatures(target)}` : WINDOWED);
+    if (!win) return blocked();
+    win.focus();
+    if (!target) noSecond();
+    return;
+  }
+
+  const win = window.open(url, name, WINDOWED);
+  if (!win) return blocked();
+  win.focus();
+  if (permission !== 'prompt') return;
+  // Primera vez: se pide el permiso y, si se da, la ventana pasa a la otra pantalla.
+  const details = await screenDetails();
+  if (!details) return;
+  const target = otherScreen(details);
+  if (!target) return noSecond();
+  try {
+    win.moveTo(target.availLeft, target.availTop);
+    win.resizeTo(target.availWidth, target.availHeight);
+    toast.success('Proyección en la segunda pantalla', { description: 'Haz clic en ella para la pantalla completa. Desde la próxima vez se abre sola.' });
+  } catch {
+    /* la ventana se cerró mientras tanto */
+  }
 }
 
 export async function copyStageLink(serviceId: string) {
@@ -158,7 +196,7 @@ export function LiveView({
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="font-display mr-auto font-semibold">Proyección</h2>
           <Badge tone={proj.kind === 'logo' ? 'neutral' : 'accent'}>{statusLabel}</Badge>
-          <Button size="sm" variant="secondary" onClick={() => openProjector(serviceId)} title="Abre la ventana para el proyector">
+          <Button size="sm" variant="secondary" onClick={() => void openProjector(serviceId)} title="Abre la ventana para el proyector">
             <MonitorUp className="size-4" />
             {projector.connected ? 'Proyector conectado' : 'Abrir proyección'}
           </Button>
