@@ -12,3 +12,7 @@ uploads/
 
 # Documentos internos
 ROADMAP.md
+
+# Másters de video (ProRes): pesan cientos de MB y los navegadores no los reproducen. Se publica el MP4.
+*.mov
+*.tsbuildinfo
