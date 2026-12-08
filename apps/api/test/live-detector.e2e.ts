@@ -41,6 +41,7 @@ describe('detección automática de transmisiones', () => {
         configured: true,
         channelId: async () => CHANNEL,
         feedVideoIds: async () => feed,
+        liveVideoId: async () => null,
         videos: async (ids: string[]) => {
           queried.push(ids);
           if (youtubeDown) throw new Error('caída');
@@ -64,6 +65,7 @@ describe('detección automática de transmisiones', () => {
         },
         markInvalid: (id: string) => db.facebookPage.updateMany({ where: { churchId: id }, data: { invalidAt: new Date() } }),
       } as never,
+      { closeEnded: async () => undefined } as never,
     );
 
   beforeEach(async () => {
@@ -300,7 +302,13 @@ describe('detección automática de transmisiones', () => {
 
   describe('acciones manuales sobre una transmisión detectada', () => {
     const editor = { id: 'editor', campusSeparated: [], campusScopes: { STREAMS: null }, audiences: { STREAMS: null } } as never;
-    const content = () => new ContentService(db as never, { log: async () => undefined } as never, { sendToChurch: async () => undefined } as never);
+    const content = () => new ContentService(
+        db as never,
+        { log: async () => undefined } as never,
+        { sendToChurch: async () => undefined } as never,
+        {} as never,
+        { closeBeforeDelete: async () => undefined, closeEnded: async () => undefined } as never,
+      );
     const detected = async () => {
       feed = ['a'];
       videos = [video('a')];
