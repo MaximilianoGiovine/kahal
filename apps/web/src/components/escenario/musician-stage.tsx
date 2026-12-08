@@ -98,7 +98,7 @@ export function MusicianStage({ serviceId, standalone = false }: { serviceId: st
               <span className="text-muted">{team.userId === me?.id ? 'Tú' : team.name}:</span> {team.text}
             </div>
           )}
-          <StageView items={items} serviceItems={bundle.service.items} state={state} settings={settings} fullSong className="mt-4" />
+          <StageView items={items} serviceItems={bundle.service.items} state={state} settings={settings} className="mt-4" />
         </div>
 
         {/* En el teléfono, dentro de la app, deja lugar a la barra de navegación inferior. */}
