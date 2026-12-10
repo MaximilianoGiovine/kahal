@@ -9,6 +9,8 @@ export const can = {
   financeRead: (u: Subject) => hasPermission(u, 'FINANCE_VIEW'),
   financeWrite: (u: Subject) => hasPermission(u, 'FINANCE_EDIT'),
   people: (u: Subject) => hasPermission(u, 'MEMBERS_VIEW'),
+  /** Migrar planillas: cada quien importa lo que puede registrar. */
+  importData: (u: Subject) => hasPermission(u, 'MEMBERS_EDIT', 'FINANCE_EDIT'),
   editMembers: (u: Subject) => hasPermission(u, 'MEMBERS_EDIT'),
   deleteMember: (u: Subject) => hasPermission(u, 'MEMBERS_DELETE'),
   manageMemberStatuses: (u: Subject) => hasPermission(u, 'MEMBER_STATUSES_MANAGE'),

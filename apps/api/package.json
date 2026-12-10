@@ -12,6 +12,8 @@
     "seed:prod": "node dist/prisma/seed.js",
     "typecheck": "tsc --noEmit",
     "test:campuses": "node --require ts-node/register --test test/campuses.e2e.ts test/campus-aspects.e2e.ts",
+    "test:imports": "node --require ts-node/register --test test/imports.test.ts",
+    "test:imports:e2e": "node --require ts-node/register --test test/imports.e2e.ts",
     "test:live": "node --require ts-node/register --test test/live-detector.e2e.ts",
     "storage:migrate": "node dist/src/files/migrate-to-s3.js"
   },

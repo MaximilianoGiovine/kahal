@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDownLeft, ArrowUpRight, Download, Paperclip, Pencil, Receipt, Search, Trash2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Download, FileUp, Paperclip, Pencil, Receipt, Search, Trash2 } from 'lucide-react';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/dialog';
@@ -10,7 +10,7 @@ import { useFinanceCampus } from '@/components/finance/finance-campus';
 import { PeriodPicker, resolvePeriod, type Period } from '@/components/finance/period';
 import { TransactionForm } from '@/components/finance/transaction-form';
 import { ActionMenu } from '@/components/menu';
-import { Badge, Button, Card, EmptyState, ErrorState, Input, Loading, Pagination, Select, td, th } from '@/components/ui';
+import { Badge, Button, ButtonLink, Card, EmptyState, ErrorState, Input, Loading, Pagination, Select, td, th } from '@/components/ui';
 import { api, download, fileUrl } from '@/lib/api';
 import { dayLabel, fullName, money } from '@/lib/format';
 import { useAction } from '@/lib/hooks';
@@ -85,6 +85,11 @@ export default function TransactionsPage() {
               <Button variant="secondary" onClick={exportXlsx} loading={exporting}>
                 <Download className="size-4" /> Excel
               </Button>
+              {writer && (
+                <ButtonLink href="/app/importar" variant="secondary">
+                  <FileUp className="size-4" /> Importar
+                </ButtonLink>
+              )}
               {writer && <RegisterButtons onPick={setEditing} />}
             </div>
           </div>

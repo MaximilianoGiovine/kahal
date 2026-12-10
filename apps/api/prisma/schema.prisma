@@ -331,6 +331,7 @@ model Church {
   worshipServices      WorshipService[]
   worshipLook          WorshipAppearance?
   worshipQuickMessages WorshipQuickMessages[]
+  imports              DataImport[]
 
   @@index([deletionScheduledFor])
 }
@@ -527,6 +528,7 @@ model User {
   chatMessages           LiveChatMessage[]
   prayerRequests         PrayerRequest[]
   worshipQuickMessages   WorshipQuickMessages[]
+  imports                DataImport[]
 
   @@index([churchId, status])
 }
@@ -595,33 +597,36 @@ model UserRole {
 
 /// Persona del padrón de la iglesia. Puede o no tener cuenta de usuario.
 model Member {
-  id          String    @id @default(cuid())
+  id          String      @id @default(cuid())
   churchId    String
-  church      Church    @relation(fields: [churchId], references: [id], onDelete: Cascade)
-  userId      String?   @unique
-  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  church      Church      @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  userId      String?     @unique
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   firstName   String
   lastName    String
   email       String?
   phone       String?
   documentId  String?
-  birthDate   DateTime? @db.Date
+  birthDate   DateTime?   @db.Date
   gender      Gender?
   address     String?
-  joinedAt    DateTime? @db.Date
-  baptismDate DateTime? @db.Date
+  joinedAt    DateTime?   @db.Date
+  baptismDate DateTime?   @db.Date
   /// Si dice estar bautizado/a (null = no informado).
   baptized    Boolean?
   familyId    String?
-  family      Family?   @relation(fields: [familyId], references: [id], onDelete: SetNull)
+  family      Family?     @relation(fields: [familyId], references: [id], onDelete: SetNull)
   familyRole  String?
   notes       String?
   photoKey    String?
   /// Null: sin sede asignada.
   campusId    String?
-  campus      Campus?   @relation(fields: [campusId, churchId], references: [id, churchId], onDelete: NoAction)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  campus      Campus?     @relation(fields: [campusId, churchId], references: [id, churchId], onDelete: NoAction)
+  /// Importación de planilla que creó la ficha.
+  importId    String?
+  import      DataImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
   statuses      MemberStatusAssignment[]
   ministries    MinistryMember[]
@@ -630,6 +635,7 @@ model Member {
 
   @@index([churchId, lastName])
   @@index([churchId, campusId, lastName])
+  @@index([importId])
 }
 
 /// Estado definido por cada iglesia (visitante, bautizado, etc.). Un miembro puede tener varios.
@@ -755,12 +761,40 @@ model Transaction {
   receiptKey  String?
   createdById String?
   createdBy   User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  /// Importación de planilla que creó el movimiento.
+  importId    String?
+  import      DataImport?     @relation(fields: [importId], references: [id], onDelete: SetNull)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
   @@index([churchId, date])
   @@index([accountId, date])
   @@index([memberId])
+  @@index([importId])
+}
+
+/// Planilla de Excel importada. La planilla no se guarda: solo lo necesario para mostrar el historial y deshacerla.
+model DataImport {
+  id           String    @id @default(cuid())
+  churchId     String
+  church       Church    @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  userId       String?
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  fileName     String
+  /// Huella SHA-256 del archivo, para avisar si se vuelve a subir el mismo.
+  fileHash     String
+  members      Int       @default(0)
+  updated      Int       @default(0)
+  transactions Int       @default(0)
+  /// Ids de los estados, ministerios, familias, categorías y cuentas que se crearon.
+  created      Json
+  createdAt    DateTime  @default(now())
+  undoneAt     DateTime?
+
+  memberRows      Member[]
+  transactionRows Transaction[]
+
+  @@index([churchId, createdAt])
 }
 
 model Announcement {
