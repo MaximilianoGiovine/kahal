@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Download, Pencil, Plus, Search, Smartphone, Trash2, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, FileUp, Pencil, Plus, Search, Smartphone, Trash2, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useDeferredValue, useState, type FormEvent } from 'react';
@@ -11,7 +11,7 @@ import { ConfirmDialog, Dialog } from '@/components/dialog';
 import { MemberForm } from '@/components/member-form';
 import { StatusBadge, StatusBadges, useMemberStatuses } from '@/components/member-statuses';
 import { ActionMenu } from '@/components/menu';
-import { Avatar, Badge, Button, Card, Checkbox, EmptyState, ErrorState, Field, Input, Loading, PageHeader, Pagination, Select, Stat, Tabs, Textarea, td, th } from '@/components/ui';
+import { Avatar, Badge, Button, ButtonLink, Card, Checkbox, EmptyState, ErrorState, Field, Input, Loading, PageHeader, Pagination, Select, Stat, Tabs, Textarea, td, th } from '@/components/ui';
 import { api, download } from '@/lib/api';
 import { fullName, number } from '@/lib/format';
 import { formValues, useAction } from '@/lib/hooks';
@@ -166,6 +166,11 @@ function MembersTab() {
             <Button variant="secondary" onClick={exportXlsx} loading={exporting} className="flex-1">
               <Download className="size-4" /> Excel
             </Button>
+            {editor && (
+              <ButtonLink href="/app/importar" variant="secondary" className="flex-1">
+                <FileUp className="size-4" /> Importar
+              </ButtonLink>
+            )}
             {editor && (
               <Button onClick={() => setCreating(true)} className="flex-1">
                 <Plus className="size-4" /> Agregar

@@ -22,6 +22,7 @@ import { DashboardController } from './dashboard/dashboard.controller';
 import { FilesModule } from './files/files.module';
 import { FinanceModule } from './finance/finance.module';
 import { HealthController } from './health/health.controller';
+import { ImportsModule } from './imports/imports.module';
 import { InstagramModule } from './instagram/instagram.module';
 import { LegalModule } from './legal/legal.module';
 import { LiveChatModule } from './live-chat/live-chat.module';
@@ -75,6 +76,7 @@ import { WorshipModule } from './worship/worship.module';
     UsersModule,
     MembersModule,
     FinanceModule,
+    ImportsModule,
     ContentModule,
     LiveChatModule,
     InstagramModule,

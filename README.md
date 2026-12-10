@@ -53,6 +53,7 @@ Una misma instalación atiende a muchas iglesias, cada una con sus datos aislado
 - **Exportación a Excel** con resumen, movimientos, totales por categoría y por mes, y diezmos por miembro.
 
 ### 👥 Membresía
+- **Importación de planillas de Excel**: Kahal interpreta los listados de miembros y los libros de caja, permite revisarlos antes de guardar y deshacerlos después.
 - Registro de miembros con búsqueda y filtros por estado, ministerio y origen, exportable a Excel.
 - **Familias y ministerios**, con líder por ministerio.
 - **Estados a medida**, con nombre y color, y varios a la vez por persona (por ejemplo, Miembro y Bautizado).
