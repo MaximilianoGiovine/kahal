@@ -10,8 +10,8 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { Button, ErrorState, Input, Loading } from '@/components/ui';
 import { api } from '@/lib/api';
 import { qk, type TeamMessage } from '@/lib/escenario/api';
-import { toLiveItems, useBundle, useLiveFeed, useStageSettings, useWakeLock } from '@/lib/escenario/hooks';
-import { clampState, INITIAL_STATE, MESSAGE_MAX, MESSAGE_MS } from '@/lib/escenario/live';
+import { toLiveItems, useBundle, useLiveFeed, useSettledLive, useStageSettings, useWakeLock } from '@/lib/escenario/hooks';
+import { clampState, MESSAGE_MAX, MESSAGE_MS } from '@/lib/escenario/live';
 import { useMe } from '@/lib/session';
 import { StageToolbar, StageView } from './stage-view';
 
@@ -26,14 +26,15 @@ export function MusicianStage({ serviceId, standalone = false }: { serviceId: st
   const [team, setTeam] = useState<TeamMessage | null>(null);
   const onMessage = useCallback((m: TeamMessage) => setTeam(m), []);
   const { snapshot, connected } = useLiveFeed(serviceId, true, onMessage);
-  const { data: bundle, error, refetch } = useBundle(serviceId);
+  const { data: latest, error, refetch } = useBundle(serviceId);
   const container = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   useWakeLock();
 
   useEffect(() => {
-    if (snapshot && bundle && snapshot.rev !== bundle.rev) void refetch();
-  }, [snapshot?.rev, bundle?.rev]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (snapshot && latest && snapshot.rev !== latest.rev) void refetch();
+  }, [snapshot?.rev, latest?.rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { bundle, state: liveState } = useSettledLive(latest, snapshot);
 
   // El aviso de un compañero se ve 6 segundos.
   useEffect(() => {
@@ -62,7 +63,7 @@ export function MusicianStage({ serviceId, standalone = false }: { serviceId: st
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
   if (!bundle) return <Loading />;
 
-  const state = clampState(items, snapshot?.state ?? INITIAL_STATE);
+  const state = clampState(items, liveState);
   const source = bundle.service.items[state.itemIndex];
   const song = source?.kind === 'song' ? source.song : null;
 

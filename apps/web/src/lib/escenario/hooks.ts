@@ -6,7 +6,7 @@ import { api, openEventStream } from '@/lib/api';
 import { readEvents } from '@/lib/live-chat';
 import { qk, type Bundle, type ServiceItem, type TeamMessage } from './api';
 import { MAX_SHIFT, MIN_SHIFT, type ChordView } from './chords';
-import { clampState, INITIAL_STATE, liveReducer, MESSAGE_MS, type LiveEvent, type LiveItem, type LiveState } from './live';
+import { followItem, INITIAL_STATE, liveReducer, MESSAGE_MS, type LiveEvent, type LiveItem, type LiveState } from './live';
 import { parseSong } from './song';
 
 /** Elementos del servicio para el motor en vivo, con las partes ya derivadas del texto. */
@@ -29,6 +29,29 @@ export function useBundle(serviceId: string) {
     queryFn: () => api<Bundle>(`/worship/services/${serviceId}/bundle`),
     refetchInterval: (q) => (converting(q.state.data) ? 3000 : false),
   });
+}
+
+/** Tiempo máximo que se espera la versión nueva del servicio antes de seguir con la que hay. */
+const SETTLE_MS = 3000;
+
+/**
+ * Paquete y estado que corresponden a la misma versión del servicio. Al cambiar el servicio en vivo, el estado llega
+ * antes que la lista nueva: aplicado a la vieja, mostraría por un instante otra canción. Hasta recargar se mantiene
+ * lo anterior; si la recarga tarda demasiado, se sigue con lo que hay para no congelar la pantalla.
+ */
+export function useSettledLive(bundle: Bundle | undefined, snapshot: Pick<Snapshot, 'state' | 'rev'> | null) {
+  const state = snapshot?.state ?? INITIAL_STATE;
+  const matches = !snapshot || !bundle || snapshot.rev === bundle.rev;
+  const pair = `${snapshot?.rev}|${bundle?.rev}`;
+  const [expired, setExpired] = useState<string | null>(null);
+  useEffect(() => {
+    if (matches) return;
+    const t = setTimeout(() => setExpired(pair), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [matches, pair]);
+  const last = useRef({ bundle, state });
+  if (matches || expired === pair || !last.current.bundle) last.current = { bundle, state };
+  return last.current;
 }
 
 export interface Snapshot {
@@ -86,8 +109,13 @@ export function useLiveControl(serviceId: string, items: LiveItem[], rev: string
     };
   }, [serviceId]);
 
-  // Si el servicio cambió (se quitó un elemento), los índices se ajustan.
-  useEffect(() => setState((s) => clampState(items, s)), [items]);
+  // Si el servicio cambió (se agregó, movió o quitó un elemento), el actual sigue en pantalla.
+  const prevItems = useRef(items);
+  useEffect(() => {
+    const prev = prevItems.current;
+    prevItems.current = items;
+    setState((s) => followItem(prev, items, s));
+  }, [items]);
 
   const dispatch = useCallback((event: LiveEvent) => {
     setStarted(true);

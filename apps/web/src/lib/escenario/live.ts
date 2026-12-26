@@ -188,6 +188,16 @@ export function clampState(items: LiveItem[], s: LiveState): LiveState {
   return { ...s, itemIndex, sectionIndex, videoPlaying, trackPlaying: itemIndex === s.itemIndex && s.trackPlaying };
 }
 
+/**
+ * El servicio cambió en vivo: se sigue el elemento actual por su id, aunque haya cambiado de posición.
+ * Si ya no está, se ajustan los índices.
+ */
+export function followItem(prev: LiveItem[], next: LiveItem[], s: LiveState): LiveState {
+  const id = prev[s.itemIndex]?.id;
+  const index = id === undefined ? -1 : next.findIndex((i) => i.id === id);
+  return clampState(next, index >= 0 && index !== s.itemIndex ? { ...s, itemIndex: index } : s);
+}
+
 export const itemIcon = (item: LiveItem) => (item.kind === 'song' ? '♪' : item.kind === 'slides' ? '▣' : '▶');
 
 /** Texto del botón grande, que dice lo que hará. */

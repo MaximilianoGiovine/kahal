@@ -90,6 +90,7 @@ Una misma instalación atiende a muchas iglesias, cada una con sus datos aislado
 - **Proyección de letras** en una ventana para el proyector, con 12 fondos o una imagen o video propio, y el logo de la iglesia.
 - **Vista de músicos** en cada tablet o teléfono: la parte actual con acordes, lo que sigue y los avisos del operador. Cada músico elige acordes, números o solo letra, el tono y el tamaño.
 - Un botón grande que avanza y dice lo que hará, atajos de teclado y compatibilidad con controles remotos de presentación.
+- **Buscador en vivo**: encuentra cualquier canción de la biblioteca de la iglesia por título, autor o letra, y la muestra en el momento o la deja a continuación.
 - Videos a pantalla completa y pistas de audio por canción.
 - **Diapositivas de sermones**: sube un PowerPoint (.pptx o .ppt), Impress (.odp) o PDF y se proyecta diapositiva por diapositiva con el mismo botón. Quien predica puede seguirla, con la siguiente, desde su tablet.
 - **Importación de letras con acordes**: texto con los acordes encima, ChordPro, OpenSong, OpenLyrics, Word o PDF, en cifrado americano o latino. Kahal reconoce las partes y el tono.

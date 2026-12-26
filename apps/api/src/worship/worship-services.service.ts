@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma, WorshipItemKind, WorshipMediaPurpose, WorshipMediaStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorshipLibraryService, MEDIA_SELECT, mediaView } from './worship-library.service';
-import { ServiceDto, ServiceUpdateDto } from './worship.dto';
+import { SERVICE_MAX_ITEMS, ServiceDto, ServiceSongDto, ServiceUpdateDto } from './worship.dto';
 
 const ITEMS_SELECT = {
   orderBy: { position: 'asc' },
@@ -102,6 +102,27 @@ export class WorshipServicesService {
     );
     await this.prisma.$transaction(ops);
     return this.get(churchId, id);
+  }
+
+  /**
+   * Agrega una canción con el culto en marcha. No recrea los demás elementos: el control los sigue por su id,
+   * así lo que está en pantalla no cambia. Devuelve el paquete nuevo para que el control no tenga que pedirlo.
+   */
+  async addSong(churchId: string, id: string, dto: ServiceSongDto) {
+    const itemId = await this.prisma.$transaction(async (tx) => {
+      // Actualizar primero bloquea el servicio: dos agregados a la vez no quedan en la misma posición.
+      const { count } = await tx.worshipService.updateMany({ where: { id, churchId }, data: { updatedAt: new Date() } });
+      if (!count) throw new NotFoundException('Servicio no encontrado');
+      if (!(await tx.worshipSong.count({ where: { id: dto.songId, churchId } }))) throw new NotFoundException('Canción no encontrada');
+      const items = await tx.worshipServiceItem.findMany({ where: { serviceId: id }, select: { id: true, position: true }, orderBy: { position: 'asc' } });
+      if (items.length >= SERVICE_MAX_ITEMS) throw new BadRequestException(`Un servicio admite hasta ${SERVICE_MAX_ITEMS} elementos`);
+      const after = items.find((i) => i.id === dto.afterItemId) ?? items.at(-1);
+      const position = after ? after.position + 1 : 0;
+      await tx.worshipServiceItem.updateMany({ where: { serviceId: id, position: { gte: position } }, data: { position: { increment: 1 } } });
+      const item = await tx.worshipServiceItem.create({ data: { serviceId: id, position, kind: WorshipItemKind.SONG, songId: dto.songId }, select: { id: true } });
+      return item.id;
+    });
+    return { itemId, bundle: await this.bundle(churchId, id) };
   }
 
   async duplicate(churchId: string, id: string) {

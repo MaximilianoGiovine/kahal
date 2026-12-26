@@ -9,6 +9,8 @@ export const BACKGROUNDS = ['violeta', 'medianoche', 'aurora', 'oceano', 'bosque
 /** Texto máximo de una canción: alcanza de sobra para la letra más larga con acordes. */
 const SONG_TEXT_MAX = 20_000;
 
+export const SERVICE_MAX_ITEMS = 100;
+
 export class SongDto {
   @IsString() @MinLength(1, { message: 'Escribe el título de la canción' }) @MaxLength(160) title: string;
   @IsOptional() @IsString() @MaxLength(160) author?: string;
@@ -41,12 +43,19 @@ export class ServiceItemDto {
   @IsOptional() @IsString() mediaId?: string;
 }
 
+/** Agregar una canción de la biblioteca sin reescribir el resto del servicio (buscador de En vivo). */
+export class ServiceSongDto {
+  @IsString() @MinLength(1) @MaxLength(60) songId: string;
+  /** Elemento después del cual va. Sin él, o si ya no existe, la canción queda al final. */
+  @IsOptional() @IsString() @MaxLength(60) afterItemId?: string;
+}
+
 export class ServiceUpdateDto {
   @IsOptional() @IsString() @MinLength(1, { message: 'Ponle un nombre al servicio' }) @MaxLength(120) name?: string;
   @IsOptional() @IsISO8601({}, { message: 'Fecha inválida' }) date?: string | null;
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(100, { message: 'Un servicio admite hasta 100 elementos' })
+  @ArrayMaxSize(SERVICE_MAX_ITEMS, { message: `Un servicio admite hasta ${SERVICE_MAX_ITEMS} elementos` })
   @ValidateNested({ each: true })
   @Type(() => ServiceItemDto)
   items?: ServiceItemDto[];

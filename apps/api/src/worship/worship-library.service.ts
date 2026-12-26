@@ -7,6 +7,7 @@ import * as mammoth from 'mammoth';
 import { PDFParse } from 'pdf-parse';
 import { StorageService } from '../files/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { lyricLines, matchingLine, searchSongs } from './song-search';
 import { WorshipSlidesService, slidesPrefix } from './worship-slides.service';
 import { AppearanceDto, BACKGROUNDS, MediaPurposeParam, SongDto } from './worship.dto';
 
@@ -118,17 +119,10 @@ export class WorshipLibraryService {
   // Canciones
 
   async songs(churchId: string, q?: string) {
-    const term = q?.trim();
-    const rows = await this.prisma.worshipSong.findMany({
-      where: {
-        churchId,
-        ...(term && { OR: [{ title: { contains: term, mode: 'insensitive' } }, { author: { contains: term, mode: 'insensitive' } }, { text: { contains: term, mode: 'insensitive' } }] }),
-      },
-      select: SONG_LIST_SELECT,
-      orderBy: { title: 'asc' },
-    });
+    const rows = await this.prisma.worshipSong.findMany({ where: { churchId }, select: SONG_LIST_SELECT, orderBy: { title: 'asc' } });
+    // Se busca aquí y no en la base: hay que ignorar tildes y los acordes escritos en medio de la letra.
     // La lista no lleva el texto completo: solo la primera línea de letra, para reconocerla.
-    return rows.map(({ text, trackId, ...s }) => ({ ...s, hasTrack: !!trackId, firstLine: firstLyric(text) }));
+    return searchSongs(rows, q ?? '').map(({ text, trackId, ...s }) => ({ ...s, hasTrack: !!trackId, firstLine: firstLyric(text), matchLine: matchingLine(text, q ?? '') }));
   }
 
   async song(churchId: string, id: string) {
@@ -396,14 +390,7 @@ export class WorshipLibraryService {
 }
 
 /** Primera línea con letra (sin acordes ni encabezados), para la lista de canciones. */
-function firstLyric(text: string) {
-  const heading = /^(intro|verso|pre-?coro|coro|puente|interludio|final|tag)\s*(\d+)?\s*:?\s*$/i;
-  for (const raw of text.split('\n')) {
-    const line = raw.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
-    if (line && !heading.test(line)) return line.slice(0, 120);
-  }
-  return '';
-}
+const firstLyric = (text: string) => lyricLines(text)[0]?.slice(0, 120) ?? '';
 
 const decode = (s: string) =>
   s
