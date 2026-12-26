@@ -36,7 +36,7 @@ import { StorageService } from '../files/storage.service';
 import { WorshipLibraryService, MEDIA_MAX_BYTES } from './worship-library.service';
 import { WorshipLiveHub } from './worship-live.hub';
 import { WorshipServicesService } from './worship-services.service';
-import { AppearanceDto, UploadStartDto, LiveSnapshotDto, MediaQuery, MediaUploadQuery, QuickMessagesDto, ServiceDto, ServiceUpdateDto, SongDto, SongImportDto, SongsQuery, TeamMessageDto } from './worship.dto';
+import { AppearanceDto, UploadStartDto, LiveSnapshotDto, MediaQuery, MediaUploadQuery, QuickMessagesDto, ServiceDto, ServiceSongDto, ServiceUpdateDto, SongDto, SongImportDto, SongsQuery, TeamMessageDto } from './worship.dto';
 import { randomUUID } from 'crypto';
 
 /**
@@ -144,6 +144,13 @@ export class WorshipController {
   @Put('services/:id')
   updateService(@ChurchId() churchId: string, @Param('id') id: string, @Body() dto: ServiceUpdateDto) {
     return this.services.update(churchId, id, dto);
+  }
+
+  /** Agrega una canción de la biblioteca durante el culto. Cambia el servicio: exige WORSHIP_MANAGE. */
+  @RequirePermissions(Permission.WORSHIP_MANAGE)
+  @Post('services/:id/songs')
+  addServiceSong(@ChurchId() churchId: string, @Param('id') id: string, @Body() dto: ServiceSongDto) {
+    return this.services.addSong(churchId, id, dto);
   }
 
   @RequirePermissions(Permission.WORSHIP_MANAGE)

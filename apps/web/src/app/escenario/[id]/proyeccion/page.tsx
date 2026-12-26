@@ -5,8 +5,8 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectionSurface, type VideoSource } from '@/components/escenario/projection-surface';
 import { ErrorState, Loading } from '@/components/ui';
 import { HEARTBEAT_MS, openChannel, type ControlMessage, type ProjectorMessage } from '@/lib/escenario/channel';
-import { toLiveItems, useBundle, useLiveFeed, useWakeLock } from '@/lib/escenario/hooks';
-import { clampState, INITIAL_STATE, projState, type LiveState } from '@/lib/escenario/live';
+import { toLiveItems, useBundle, useLiveFeed, useSettledLive, useWakeLock } from '@/lib/escenario/hooks';
+import { clampState, projState, type LiveState } from '@/lib/escenario/live';
 import { otherScreen, screenDetails, screensPermission } from '@/lib/escenario/screens';
 
 /** Sin noticias del control por este canal durante este tiempo, se usa el estado que llega por internet. */
@@ -53,14 +53,15 @@ export default function ProjectorPage({ params }: { params: Promise<{ id: string
   }, [id]);
 
   const snapshot = localActive ? local : feed.snapshot;
-  const { data: bundle, error, refetch } = useBundle(id);
+  const { data: latest, error, refetch } = useBundle(id);
   // Si el servicio cambió en el control, se vuelve a pedir.
   useEffect(() => {
-    if (snapshot && bundle && snapshot.rev !== bundle.rev) void refetch();
-  }, [snapshot?.rev, bundle?.rev]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (snapshot && latest && snapshot.rev !== latest.rev) void refetch();
+  }, [snapshot?.rev, latest?.rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { bundle, state: liveState } = useSettledLive(latest, snapshot);
 
   const items = useMemo(() => toLiveItems(bundle?.service.items ?? []), [bundle]);
-  const state = clampState(items, snapshot?.state ?? INITIAL_STATE);
+  const state = clampState(items, liveState);
   const proj = projState(items, state);
   const source = bundle?.service.items[state.itemIndex];
 

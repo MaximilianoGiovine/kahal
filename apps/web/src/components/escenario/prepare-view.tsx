@@ -13,6 +13,7 @@ import { INITIAL_STATE, partCount, projState, type LiveState } from '@/lib/escen
 import { AppearancePanel } from './appearance-panel';
 import { SlideStrip } from './slide-strip';
 import { ProjectionSurface } from './projection-surface';
+import { SongSearch } from './song-search';
 import { SongEditor, type SongDraft } from './song-editor';
 import { StageToolbar, StageView } from './stage-view';
 
@@ -65,8 +66,9 @@ export function PrepareView({ serviceId, bundle }: { serviceId: string; bundle: 
 
   const addSong = async (songId: string) => {
     const song = await qc.fetchQuery({ queryKey: qk.song(songId), queryFn: () => api<Song>(`/worship/songs/${songId}`) });
-    void saveService({ items: [...items, { id: `tmp-${Date.now()}`, kind: 'song', song }] });
     setPreview({ itemIndex: items.length, sectionIndex: 0 });
+    // Se espera: agregar otra enseguida partiría de una lista sin guardar.
+    await saveService({ items: [...items, { id: `tmp-${Date.now()}`, kind: 'song', song }] });
   };
   const addVideo = (media: Media) => void saveService({ items: [...items, { id: `tmp-${Date.now()}`, kind: 'video', media }] });
   const addDeck = (media: Media) => {
@@ -111,7 +113,7 @@ export function PrepareView({ serviceId, bundle }: { serviceId: string; bundle: 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Step n={1} title="Armar el servicio">
+        <Step n={1} title="Armar el servicio" className="relative z-10">
           <ServiceMeta service={service} onSave={saveService} />
           <ol className="mt-4 space-y-1.5">
             {items.map((item, i) => (
@@ -150,7 +152,15 @@ export function PrepareView({ serviceId, bundle }: { serviceId: string; bundle: 
             ))}
             {!items.length && <li className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-sm text-muted">Todavía no hay nada. Agrega canciones o videos.</li>}
           </ol>
-          <AddItemRow songs={songs} videos={videos} decks={decks} onAddSong={addSong} onAddVideo={addVideo} onAddDeck={addDeck} />
+          <SongSearch
+            className="mt-3"
+            keepFocus
+            pickTitle="Agregar al servicio"
+            hint="Enter la agrega al final del servicio."
+            tagOf={(song) => (items.some((i) => i.kind === 'song' && i.song.id === song.id) ? 'En el servicio' : null)}
+            onPick={(song) => addSong(song.id)}
+          />
+          <AddItemRow videos={videos} decks={decks} onAddVideo={addVideo} onAddDeck={addDeck} />
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={() => startEditing({ song: null, itemIndex: null })}>
               <Plus className="size-4" />
@@ -237,9 +247,10 @@ export function PrepareView({ serviceId, bundle }: { serviceId: string; bundle: 
   );
 }
 
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+/** `className` permite elevar la tarjeta: cada una es su propia capa y taparía los resultados del buscador. */
+function Step({ n, title, className, children }: { n: number; title: string; className?: string; children: ReactNode }) {
   return (
-    <Card className="p-4 sm:p-5">
+    <Card className={clsx('p-4 sm:p-5', className)}>
       <h2 className="font-display mb-3 flex items-center gap-2 font-semibold">
         <span className="bg-accent-gradient flex size-6 items-center justify-center rounded-full text-xs text-accent-fg">{n}</span>
         {title}
@@ -277,56 +288,29 @@ function ServiceMeta({ service, onSave }: { service: Service; onSave: (p: { name
 }
 
 function AddItemRow({
-  songs,
   videos,
   decks,
-  onAddSong,
   onAddVideo,
   onAddDeck,
 }: {
-  songs: SongSummary[];
   videos: Media[];
   decks: Media[];
-  onAddSong: (id: string) => Promise<void>;
   onAddVideo: (m: Media) => void;
   onAddDeck: (m: Media) => void;
 }) {
   const [value, setValue] = useState('');
-  const [adding, setAdding] = useState(false);
-  const add = async () => {
+  const add = () => {
     if (!value) return;
     const [kind, id] = value.split(':');
-    setAdding(true);
-    try {
-      if (kind === 'song') await onAddSong(id);
-      else if (kind === 'slides') {
-        const media = decks.find((d) => d.id === id);
-        if (media) onAddDeck(media);
-      } else {
-        const media = videos.find((v) => v.id === id);
-        if (media) onAddVideo(media);
-      }
-      setValue('');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'No se pudo agregar');
-    } finally {
-      setAdding(false);
-    }
+    const media = (kind === 'slides' ? decks : videos).find((m) => m.id === id);
+    if (media) (kind === 'slides' ? onAddDeck : onAddVideo)(media);
+    setValue('');
   };
+  if (!videos.length && !decks.length) return null;
   return (
     <div className="mt-3 flex gap-2">
-      <Select value={value} onChange={(e) => setValue(e.target.value)} aria-label="Canción o video para agregar">
-        <option value="">{songs.length || videos.length || decks.length ? 'Elige una canción, un video o una presentación…' : 'Primero crea o importa canciones'}</option>
-        {songs.length > 0 && (
-          <optgroup label="Canciones">
-            {songs.map((s) => (
-              <option key={s.id} value={`song:${s.id}`}>
-                {s.title}
-                {s.author ? ` · ${s.author}` : ''}
-              </option>
-            ))}
-          </optgroup>
-        )}
+      <Select value={value} onChange={(e) => setValue(e.target.value)} aria-label="Video o presentación para agregar">
+        <option value="">Elige un video o una presentación…</option>
         {videos.length > 0 && (
           <optgroup label="Videos">
             {videos.map((v) => (
@@ -347,7 +331,7 @@ function AddItemRow({
           </optgroup>
         )}
       </Select>
-      <Button variant="secondary" onClick={add} disabled={!value} loading={adding}>
+      <Button variant="secondary" onClick={add} disabled={!value}>
         Agregar
       </Button>
     </div>

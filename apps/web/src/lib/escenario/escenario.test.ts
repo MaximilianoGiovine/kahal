@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { displayChord, nash, parseLine, shiftChord, transposeKey } from './chords.ts';
 import { detectFormat, guessKey, importSongs, normalizeKey, parseSectionLine } from './import.ts';
-import { canBlank, canPrev, clampState, INITIAL_STATE, liveReducer, nextLabel, projState, upNext, type LiveEvent, type LiveItem, type LiveState } from './live.ts';
+import { canBlank, canPrev, clampState, followItem, INITIAL_STATE, liveReducer, nextLabel, projState, upNext, type LiveEvent, type LiveItem, type LiveState } from './live.ts';
 import { EXAMPLE_TEXT, parseSong, partsSummary, plain, projectedLines } from './song.ts';
 
 describe('parseSong', () => {
@@ -426,5 +426,25 @@ describe('importación', () => {
     assert.equal(guessKey('[G]a [C]b [D]c [Em]d [G]e'), 'G');
     assert.equal(guessKey('[D]a [G]b [A]c [Bm]d [D]e'), 'D');
     assert.equal(guessKey('sin acordes'), null);
+  });
+});
+
+describe('followItem: el servicio cambia en vivo', () => {
+  const video = (id: string): LiveItem => ({ kind: 'video', id, title: id });
+  const [a, b, c, nueva] = ['a', 'b', 'c', 'nueva'].map(video);
+  const at = (itemIndex: number): LiveState => ({ ...INITIAL_STATE, itemIndex, videoPlaying: true });
+
+  test('agregar después del actual no cambia nada', () => {
+    const s = at(1);
+    assert.equal(followItem([a, b, c], [a, b, nueva, c], s), s);
+  });
+
+  test('agregar o quitar antes del actual lo sigue por su id, sin cortar el video', () => {
+    assert.deepEqual(followItem([a, b, c], [a, nueva, b, c], at(1)), at(2));
+    assert.deepEqual(followItem([a, b, c], [b, c], at(2)), at(1));
+  });
+
+  test('si el actual ya no está, ajusta el índice', () => {
+    assert.equal(followItem([a, b, c], [a, b], at(2)).itemIndex, 1);
   });
 });

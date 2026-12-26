@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Badge, Button, Card, Input } from '@/components/ui';
 import { clock, type Bundle, type TeamMessage } from '@/lib/escenario/api';
 import { SlideStrip } from './slide-strip';
+import { SongFinder } from './song-finder';
 import { HEARTBEAT_TIMEOUT_MS, openChannel, type ControlMessage, type ProjectorMessage } from '@/lib/escenario/channel';
 import { useLiveFeed, useLiveHotkeys, useStageSettings } from '@/lib/escenario/hooks';
 import { canBlank, canPrev, itemIcon, MESSAGE_MAX, nextLabel, projState, type LiveEvent, type LiveItem, type LiveState } from '@/lib/escenario/live';
@@ -131,6 +132,7 @@ export function LiveView({
   state,
   dispatch,
   online,
+  manager,
 }: {
   serviceId: string;
   bundle: Bundle;
@@ -138,6 +140,8 @@ export function LiveView({
   state: LiveState;
   dispatch: (e: LiveEvent) => void;
   online: boolean;
+  /** Puede agregar canciones al servicio; si no, el buscador solo salta a las que ya están. */
+  manager: boolean;
 }) {
   const settings = useStageSettings();
   const projector = useProjectorLink(serviceId, state, bundle.rev, dispatch);
@@ -191,6 +195,8 @@ export function LiveView({
 
   return (
     <div className="grid gap-4 min-[900px]:grid-cols-[minmax(170px,210px)_minmax(0,1fr)] xl:grid-cols-[minmax(180px,220px)_minmax(0,1.15fr)_minmax(0,1fr)]">
+      <SongFinder serviceId={serviceId} bundle={bundle} items={items} currentIndex={state.itemIndex} dispatch={dispatch} manager={manager} className="col-span-full" />
+
       {/* Proyección: primero en pantallas estrechas */}
       <Card className="order-1 p-4 min-[900px]:order-2">
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -288,7 +294,7 @@ export function LiveView({
         )}
 
         <StageMessages onSend={(text) => dispatch({ type: 'SEND_MESSAGE', text })} />
-        <p className="mt-3 text-xs text-subtle">Atajos: → o Av Pág siguiente · ← o Re Pág anterior · B en blanco · Esc detiene el video.</p>
+        <p className="mt-3 text-xs text-subtle">Atajos: → o Av Pág siguiente · ← o Re Pág anterior · B en blanco · Esc detiene el video · / busca una canción.</p>
       </Card>
 
       {/* Orden del servicio */}

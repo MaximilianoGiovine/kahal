@@ -32,6 +32,8 @@ export interface SongSummary {
   updatedAt: string;
   hasTrack: boolean;
   firstLine: string;
+  /** Al buscar: la línea de la letra que coincide. */
+  matchLine: string | null;
 }
 
 export interface Song {
