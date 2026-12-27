@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner';
 import { Badge, Button, Card, Input } from '@/components/ui';
 import { clock, type Bundle, type TeamMessage } from '@/lib/escenario/api';
+import { SectionCards } from './section-cards';
 import { SlideStrip } from './slide-strip';
 import { SongFinder } from './song-finder';
 import { HEARTBEAT_TIMEOUT_MS, openChannel, type ControlMessage, type ProjectorMessage } from '@/lib/escenario/channel';
@@ -211,21 +212,7 @@ export function LiveView({
         <ProjectionSurface appearance={bundle.appearance} proj={proj} video={video} className="aspect-video w-full" />
 
         {item?.kind === 'song' && item.sections.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Partes de la canción">
-            {item.sections.map((s) => (
-              <button
-                key={s.i}
-                onClick={() => dispatch({ type: 'GOTO_SECTION', index: s.i })}
-                title={s.label}
-                className={clsx(
-                  'min-w-9 rounded-lg border px-2 py-1 text-xs font-semibold transition',
-                  s.i === state.sectionIndex ? 'border-accent bg-accent-soft text-accent-ink' : 'border-border bg-surface-2 text-muted hover:text-fg',
-                )}
-              >
-                {s.ab}
-              </button>
-            ))}
-          </div>
+          <SectionCards key={item.id} sections={item.sections} current={state.sectionIndex} onSelect={(index) => dispatch({ type: 'GOTO_SECTION', index })} />
         )}
 
         {item?.kind === 'slides' && item.count > 0 && (
