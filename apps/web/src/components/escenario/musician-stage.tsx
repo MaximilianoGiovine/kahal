@@ -25,7 +25,7 @@ export function MusicianStage({ serviceId, standalone = false }: { serviceId: st
   const { data: me } = useMe();
   const [team, setTeam] = useState<TeamMessage | null>(null);
   const onMessage = useCallback((m: TeamMessage) => setTeam(m), []);
-  const { snapshot, connected } = useLiveFeed(serviceId, true, onMessage);
+  const { snapshot, connected } = useLiveFeed(serviceId, true, { onMessage });
   const { data: latest, error, refetch } = useBundle(serviceId);
   const container = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);

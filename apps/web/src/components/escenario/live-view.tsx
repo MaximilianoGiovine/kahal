@@ -5,12 +5,12 @@ import { ChevronLeft, ExternalLink, Link2, MonitorUp, Pause, Play, Send, Wifi, W
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Badge, Button, Card, Input } from '@/components/ui';
-import { clock, type Bundle, type TeamMessage } from '@/lib/escenario/api';
+import { clock, type Bundle } from '@/lib/escenario/api';
 import { SectionCards } from './section-cards';
 import { SlideStrip } from './slide-strip';
 import { SongFinder } from './song-finder';
 import { HEARTBEAT_TIMEOUT_MS, openChannel, type ControlMessage, type ProjectorMessage } from '@/lib/escenario/channel';
-import { useLiveFeed, useLiveHotkeys, useStageSettings } from '@/lib/escenario/hooks';
+import { useLiveHotkeys, useStageSettings, type LiveControl } from '@/lib/escenario/hooks';
 import { canBlank, canPrev, itemIcon, MESSAGE_MAX, nextLabel, projState, type LiveEvent, type LiveItem, type LiveState } from '@/lib/escenario/live';
 import { otherScreen, screenDetails, screenFeatures, screensPermission } from '@/lib/escenario/screens';
 import { ProjectionSurface, type VideoSource } from './projection-surface';
@@ -130,32 +130,25 @@ export function LiveView({
   serviceId,
   bundle,
   items,
-  state,
-  dispatch,
-  online,
+  live,
   manager,
+  focus,
 }: {
   serviceId: string;
   bundle: Bundle;
   items: LiveItem[];
-  state: LiveState;
-  dispatch: (e: LiveEvent) => void;
-  online: boolean;
+  live: LiveControl;
   /** Puede agregar canciones al servicio; si no, el buscador solo salta a las que ya están. */
   manager: boolean;
+  /** Pantalla completa: sin el menú ni la barra inferior de la app. */
+  focus: boolean;
 }) {
+  const { state, dispatch, online, mediaHere, takeMedia, teamMessages, remoteScreen } = live;
   const settings = useStageSettings();
   const projector = useProjectorLink(serviceId, state, bundle.rev, dispatch);
   const localVideo = useRef<HTMLVideoElement | null>(null);
   const [trackError, setTrackError] = useState(false);
-  const [teamMessages, setTeamMessages] = useState<TeamMessage[]>([]);
   useLiveHotkeys(dispatch);
-  // Avisos que mandan los músicos desde sus dispositivos.
-  const onTeamMessage = useCallback((m: TeamMessage) => {
-    setTeamMessages((list) => [m, ...list.filter((x) => x.id !== m.id)].slice(0, 5));
-    toast(`${m.name}: ${m.text}`, { icon: '📣', duration: 6000 });
-  }, []);
-  useLiveFeed(serviceId, true, onTeamMessage);
 
   const item = items[state.itemIndex];
   const source = bundle.service.items[state.itemIndex];
@@ -164,12 +157,16 @@ export function LiveView({
   const section = item?.kind === 'song' ? item.sections[state.sectionIndex] : undefined;
   const song = source?.kind === 'song' ? source.song : null;
 
-  // Video: se reproduce en la ventana de proyección si está abierta; si no, en la vista previa.
+  // Video: se reproduce en la ventana de proyección, esté en este equipo o en otro. Si no hay ninguna, en la vista previa
+  // del control que lo inició: en los demás solo se indica, para que no suene en todos a la vez.
+  const mirrored = remoteScreen || !mediaHere;
   const video: VideoSource | null =
     source?.kind === 'video'
       ? projector.connected
         ? { src: source.media.url, role: 'mirror', time: projector.progress.time, duration: projector.progress.duration }
-        : {
+        : mirrored
+          ? { src: source.media.url, role: 'mirror' }
+          : {
             src: source.media.url,
             role: 'master',
             paused: state.videoPaused,
@@ -195,21 +192,23 @@ export function LiveView({
   const statusLabel = { lyrics: '● En pantalla: letra', video: '● En pantalla: video', slide: '● En pantalla: diapositiva', logo: 'En pantalla: logo' }[proj.kind];
 
   return (
-    <div className="grid gap-4 min-[900px]:grid-cols-[minmax(170px,210px)_minmax(0,1fr)] xl:grid-cols-[minmax(180px,220px)_minmax(0,1.15fr)_minmax(0,1fr)]">
+    // Las columnas dependen del lugar disponible, no de la ventana: el menú de la app puede estar o no.
+    <div className="grid gap-3 @3xl:grid-cols-[minmax(11rem,13rem)_minmax(0,1fr)] @3xl:gap-4 @6xl:grid-cols-[minmax(12rem,15rem)_minmax(0,1.5fr)_minmax(0,1fr)]">
       <SongFinder serviceId={serviceId} bundle={bundle} items={items} currentIndex={state.itemIndex} dispatch={dispatch} manager={manager} className="col-span-full" />
 
       {/* Proyección: primero en pantallas estrechas */}
-      <Card className="order-1 p-4 min-[900px]:order-2">
+      <Card className="order-1 min-w-0 self-start p-3 @3xl:order-2 @3xl:p-4">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="font-display mr-auto font-semibold">Proyección</h2>
           <Badge tone={proj.kind === 'logo' ? 'neutral' : 'accent'}>{statusLabel}</Badge>
           <Button size="sm" variant="secondary" onClick={() => void openProjector(serviceId)} title="Abre la ventana para el proyector">
             <MonitorUp className="size-4" />
-            {projector.connected ? 'Proyector conectado' : 'Abrir proyección'}
+            {projector.connected ? 'Proyector conectado' : remoteScreen ? 'Proyectando en otro equipo' : 'Abrir proyección'}
           </Button>
         </div>
 
-        <ProjectionSurface appearance={bundle.appearance} proj={proj} video={video} className="aspect-video w-full" />
+        {/* El ancho se limita por el alto de la pantalla: en una notebook quedan a la vista las partes y los botones. */}
+        <ProjectionSurface appearance={bundle.appearance} proj={proj} video={video} className="mx-auto aspect-video w-full max-w-[max(18rem,68dvh)] [@media(max-height:820px)]:max-w-[max(16rem,48dvh)]" />
 
         {item?.kind === 'song' && item.sections.length > 0 && (
           <SectionCards key={item.id} sections={item.sections} current={state.sectionIndex} onSelect={(index) => dispatch({ type: 'GOTO_SECTION', index })} />
@@ -226,34 +225,47 @@ export function LiveView({
         {state.videoError && item?.kind === 'video' && <Note tone="danger">Este video no se puede reproducir. Prueba con MP4 o WebM.</Note>}
         {trackError && <Note tone="danger">No se pudo reproducir la pista. Prueba con MP3 o WAV.</Note>}
 
+        {state.videoPlaying && !projector.connected && !remoteScreen && !mediaHere && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
+            <span className="mr-auto">El video se inició en otro control.</span>
+            <Button size="sm" variant="secondary" onClick={takeMedia}>
+              Reproducir aquí
+            </Button>
+          </div>
+        )}
         {state.videoPlaying && (
           <div className="mt-3 flex items-center gap-3 rounded-xl border border-border bg-surface-2 px-3 py-2">
             <Button size="sm" variant="secondary" onClick={() => dispatch({ type: 'VIDEO_PAUSE_TOGGLE' })}>
               {state.videoPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
               {state.videoPaused ? 'Reanudar' : 'Pausa'}
             </Button>
-            <input
-              type="range"
-              min={0}
-              max={projector.progress.duration || 0}
-              step={0.5}
-              value={Math.min(projector.progress.time, projector.progress.duration || 0)}
-              onChange={(e) => seek(Number(e.target.value))}
-              className="h-1.5 flex-1 accent-[var(--accent)]"
-              aria-label="Posición del video"
-            />
-            <span className="tabular text-xs text-muted">
-              {clock(projector.progress.time)} / {clock(projector.progress.duration)}
-            </span>
+            {(projector.connected || !mirrored) && (
+              <>
+                <input
+                  type="range"
+                  min={0}
+                  max={projector.progress.duration || 0}
+                  step={0.5}
+                  value={Math.min(projector.progress.time, projector.progress.duration || 0)}
+                  onChange={(e) => seek(Number(e.target.value))}
+                  className="h-1.5 flex-1 accent-[var(--accent)]"
+                  aria-label="Posición del video"
+                />
+                <span className="tabular text-xs text-muted">
+                  {clock(projector.progress.time)} / {clock(projector.progress.duration)}
+                </span>
+              </>
+            )}
           </div>
         )}
 
-        <div className="mt-3 grid grid-cols-[auto_1fr] gap-2">
-          <Button variant="secondary" className="h-14" onClick={() => dispatch({ type: 'PREV' })} disabled={!canPrev(items, state)}>
+        {/* Siempre a la vista, aunque la canción sea larga o la pantalla baja. */}
+        <div className={clsx('glass-strong sticky z-10 mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2 rounded-2xl p-2', focus ? 'bottom-1' : 'bottom-24 lg:bottom-3')}>
+          <Button variant="secondary" className="h-12 @3xl:h-14" onClick={() => dispatch({ type: 'PREV' })} disabled={!canPrev(items, state)}>
             <ChevronLeft className="size-4" />
             Anterior
           </Button>
-          <Button className="h-14 truncate text-base" onClick={() => dispatch({ type: 'NEXT' })} disabled={next.disabled}>
+          <Button className="h-12 truncate text-base @3xl:h-14" onClick={() => dispatch({ type: 'NEXT' })} disabled={next.disabled}>
             <span className="truncate">{next.label}</span>
           </Button>
         </div>
@@ -267,11 +279,12 @@ export function LiveView({
             </Button>
           )}
         </div>
+        {state.trackPlaying && !mediaHere && <Note>La pista suena en el control que la inició. Para escucharla aquí, páusala y vuelve a reproducirla.</Note>}
         {song?.track && (
           <TrackPlayer
             key={`${state.itemIndex}:${song.track.id}`}
             src={song.track.url}
-            playing={state.trackPlaying}
+            playing={state.trackPlaying && mediaHere}
             onEnded={() => dispatch({ type: 'TRACK_PLAY_PAUSE' })}
             onError={() => {
               setTrackError(true);
@@ -285,18 +298,20 @@ export function LiveView({
       </Card>
 
       {/* Orden del servicio */}
-      <Card className="order-2 p-3 min-[900px]:order-1 min-[900px]:row-span-2 xl:row-span-1">
+      <Card className={clsx('order-2 flex min-w-0 flex-col self-start p-3 @3xl:sticky @3xl:order-1 @3xl:row-span-2 @6xl:row-span-1', focus ? '@3xl:top-0' : '@3xl:top-24')}>
         <h2 className="font-display px-1 pb-2 font-semibold">Orden del servicio</h2>
-        <ServiceOrderList items={items} current={state.itemIndex} onSelect={(index) => dispatch({ type: 'GOTO_ITEM', index })} />
+        <div className="max-h-64 overflow-y-auto @3xl:max-h-[calc(100dvh-12rem)]">
+          <ServiceOrderList items={items} current={state.itemIndex} onSelect={(index) => dispatch({ type: 'GOTO_ITEM', index })} />
+        </div>
       </Card>
 
       {/* Músicos */}
-      <Card className="order-3 p-4 min-[900px]:col-start-2 xl:col-start-auto">
+      <Card className={clsx('order-3 min-w-0 self-start p-3 @3xl:col-start-2 @3xl:p-4 @6xl:sticky @6xl:col-start-auto', focus ? '@6xl:top-0' : '@6xl:top-24')}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 className="font-display mr-auto font-semibold">Músicos</h2>
-          <span className={clsx('inline-flex items-center gap-1 text-xs', online ? 'text-success' : 'text-warning')} title={online ? 'El estado llega a las tablets de los músicos' : 'Reintentando…'}>
+          <span className={clsx('inline-flex items-center gap-1 text-xs', online ? 'text-success' : 'text-warning')} title={online ? 'Sincronizado con los demás controles, el proyector y los músicos' : 'Reintentando…'}>
             {online ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
-            {online ? 'En línea' : 'Sin conexión'}
+            {online ? 'Sincronizado' : 'Sin conexión'}
           </span>
           <Button size="sm" variant="ghost" onClick={() => copyStageLink(serviceId)} title="Copiar el enlace de la vista de músicos">
             <Link2 className="size-4" />
@@ -342,9 +357,19 @@ export function Note({ children, tone = 'info' }: { children: ReactNode; tone?: 
 }
 
 export function ServiceOrderList({ items, current, onSelect }: { items: LiveItem[]; current: number; onSelect?: (index: number) => void }) {
+  const list = useRef<HTMLOListElement>(null);
+  // El elemento actual siempre a la vista, moviendo solo la lista: también cuando lo cambia otro control.
+  useEffect(() => {
+    const box = list.current?.parentElement;
+    const el = list.current?.children[current];
+    if (!box || !el) return;
+    const outer = box.getBoundingClientRect();
+    const inner = el.getBoundingClientRect();
+    if (inner.top < outer.top || inner.bottom > outer.bottom) box.scrollTo({ top: box.scrollTop + inner.top - outer.top - 8, behavior: 'smooth' });
+  }, [current, items.length]);
   if (!items.length) return <p className="px-1 py-4 text-sm text-muted">El servicio está vacío. Agrega canciones o videos en Preparar.</p>;
   return (
-    <ol className="space-y-1.5">
+    <ol ref={list} className="space-y-1.5">
       {items.map((item, i) => (
         <li key={item.id}>
           <button

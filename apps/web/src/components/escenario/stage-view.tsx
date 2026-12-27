@@ -238,7 +238,7 @@ function FullSong({ sections, current, itemIndex, view, songKey, shift, containe
 
   if (!sections.length) return <p className="mt-3 text-[0.75em] text-muted">Esta canción no tiene letra todavía.</p>;
   return (
-    <div ref={box} className={clsx('mt-3 space-y-2', contained && 'max-h-[min(32rem,60vh)] overflow-y-auto overscroll-contain pr-1')}>
+    <div ref={box} className={clsx('mt-3 space-y-2', contained && 'max-h-[max(18rem,58dvh)] overflow-y-auto overscroll-contain pr-1')}>
       {sections.map((s) => {
         const active = s.i === current;
         return (

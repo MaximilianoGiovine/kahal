@@ -115,4 +115,17 @@ export class LiveSnapshotDto {
   @IsObject() @ValidateNested() @Type(() => LiveStateDto) state: LiveStateDto;
   /** Versión del servicio que tiene cargada el control: si cambió, los músicos lo vuelven a pedir. */
   @IsString() @MaxLength(80) rev: string;
+  /** Versión del estado de la que parte el control. Si ya hay otra más nueva, el cambio no se aplica. */
+  @IsOptional() @IsInt() @Min(0) base?: number;
+  /** Identifica al control que publica: reconoce sus propios envíos. */
+  @IsOptional() @IsString() @MaxLength(60) origin?: string;
+  /** Solo avisa que el culto sigue en curso: no cambia la versión. */
+  @IsOptional() @IsBoolean() beat?: boolean;
+}
+
+/** Señal de una ventana de proyección, abierta en cualquier equipo. */
+export class ScreenDto {
+  /** El video que proyectaba terminó o no se pudo reproducir. */
+  @IsOptional() @IsIn(['ended', 'error']) event?: 'ended' | 'error';
+  @IsOptional() @IsInt() @Min(0) @Max(1000) itemIndex?: number;
 }

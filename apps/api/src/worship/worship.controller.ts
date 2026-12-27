@@ -29,14 +29,14 @@ import { Permission } from '@prisma/client';
 import { Request, Response } from 'express';
 import { diskStorage } from 'multer';
 import { tmpdir } from 'os';
-import { concat, from, interval, map, merge, Observable, of, filter, finalize } from 'rxjs';
+import { concat, from, interval, map, merge, Observable, of, filter, finalize, switchMap } from 'rxjs';
 import { AuthUser, can } from '../common/auth-user';
 import { ChurchId, CurrentUser, RequirePermissions } from '../common/decorators';
 import { StorageService } from '../files/storage.service';
 import { WorshipLibraryService, MEDIA_MAX_BYTES } from './worship-library.service';
 import { WorshipLiveHub } from './worship-live.hub';
 import { WorshipServicesService } from './worship-services.service';
-import { AppearanceDto, UploadStartDto, LiveSnapshotDto, MediaQuery, MediaUploadQuery, QuickMessagesDto, ServiceDto, ServiceSongDto, ServiceUpdateDto, SongDto, SongImportDto, SongsQuery, TeamMessageDto } from './worship.dto';
+import { AppearanceDto, UploadStartDto, LiveSnapshotDto, MediaQuery, MediaUploadQuery, QuickMessagesDto, ScreenDto, ServiceDto, ServiceSongDto, ServiceUpdateDto, SongDto, SongImportDto, SongsQuery, TeamMessageDto } from './worship.dto';
 import { randomUUID } from 'crypto';
 
 /**
@@ -66,6 +66,13 @@ export class WorshipController {
     private readonly storage: StorageService,
   ) {}
 
+  /** Cuando el cambio queda guardado, avisa a las pantallas abiertas para que lo tomen sin recargar. */
+  private async announce<T>(churchId: string, change: Promise<T>): Promise<T> {
+    const result = await change;
+    await this.live.changed(churchId);
+    return result;
+  }
+
   // Canciones
 
   @Get('songs')
@@ -87,13 +94,13 @@ export class WorshipController {
   @RequirePermissions(Permission.WORSHIP_MANAGE)
   @Put('songs/:id')
   updateSong(@ChurchId() churchId: string, @Param('id') id: string, @Body() dto: SongDto) {
-    return this.library.updateSong(churchId, id, dto);
+    return this.announce(churchId, this.library.updateSong(churchId, id, dto));
   }
 
   @RequirePermissions(Permission.WORSHIP_MANAGE)
   @Delete('songs/:id')
   removeSong(@ChurchId() churchId: string, @Param('id') id: string) {
-    return this.library.removeSong(churchId, id);
+    return this.announce(churchId, this.library.removeSong(churchId, id));
   }
 
   @RequirePermissions(Permission.WORSHIP_MANAGE)
@@ -143,14 +150,14 @@ export class WorshipController {
   @RequirePermissions(Permission.WORSHIP_MANAGE)
   @Put('services/:id')
   updateService(@ChurchId() churchId: string, @Param('id') id: string, @Body() dto: ServiceUpdateDto) {
-    return this.services.update(churchId, id, dto);
+    return this.announce(churchId, this.services.update(churchId, id, dto));
   }
 
   /** Agrega una canción de la biblioteca durante el culto. Cambia el servicio: exige WORSHIP_MANAGE. */
   @RequirePermissions(Permission.WORSHIP_MANAGE)
   @Post('services/:id/songs')
   addServiceSong(@ChurchId() churchId: string, @Param('id') id: string, @Body() dto: ServiceSongDto) {
-    return this.services.addSong(churchId, id, dto);
+    return this.announce(churchId, this.services.addSong(churchId, id, dto));
   }
 
   @RequirePermissions(Permission.WORSHIP_MANAGE)
@@ -199,13 +206,13 @@ export class WorshipController {
   @Patch('media/:id')
   renameMedia(@ChurchId() churchId: string, @Param('id') id: string, @Body('name') name: unknown) {
     if (typeof name !== 'string') throw new BadRequestException('Escribe un nombre');
-    return this.library.renameMedia(churchId, id, name);
+    return this.announce(churchId, this.library.renameMedia(churchId, id, name));
   }
 
   @RequirePermissions(Permission.WORSHIP_MANAGE)
   @Delete('media/:id')
   removeMedia(@ChurchId() churchId: string, @Param('id') id: string) {
-    return this.library.removeMedia(churchId, id);
+    return this.announce(churchId, this.library.removeMedia(churchId, id));
   }
 
   /**
@@ -280,20 +287,29 @@ export class WorshipController {
   @RequirePermissions(Permission.WORSHIP_MANAGE)
   @Put('appearance')
   updateAppearance(@ChurchId() churchId: string, @Body() dto: AppearanceDto) {
-    return this.library.updateAppearance(churchId, dto);
+    return this.announce(churchId, this.library.updateAppearance(churchId, dto));
   }
 
   // En vivo
 
-  /** El control publica el estado en cada cambio. Es pequeño: se manda completo. */
+  /** El control publica el estado en cada cambio. Es pequeño: se manda completo. Si otro control cambió antes, `ok: false` y el estado vigente. */
   @SkipThrottle()
   @RequirePermissions(Permission.WORSHIP_OPERATE, Permission.WORSHIP_MANAGE)
   @Post('live/:serviceId')
   @HttpCode(200)
   async publish(@ChurchId() churchId: string, @Param('serviceId') serviceId: string, @Body() dto: LiveSnapshotDto) {
     await this.services.assertService(churchId, serviceId);
-    const snapshot = { state: { ...dto.state, message: dto.state.message ?? null }, rev: dto.rev, at: Date.now() };
-    await this.live.publish(serviceId, snapshot);
+    return this.live.publish(serviceId, { ...dto, state: { ...dto.state, message: dto.state.message ?? null } });
+  }
+
+  /** Señal periódica de una ventana de proyección: los controles saben que hay una, aunque esté en otro equipo. */
+  @SkipThrottle()
+  @RequirePermissions(Permission.WORSHIP_OPERATE, Permission.WORSHIP_MANAGE)
+  @Post('live/:serviceId/screen')
+  @HttpCode(200)
+  async screen(@ChurchId() churchId: string, @Param('serviceId') serviceId: string, @Body() dto: ScreenDto) {
+    await this.services.assertService(churchId, serviceId);
+    await this.live.screen(serviceId, { event: dto.event, itemIndex: dto.itemIndex });
     return { ok: true };
   }
 
@@ -327,7 +343,7 @@ export class WorshipController {
   }
 
   /**
-   * Estado en vivo para los músicos (SSE). Al conectarse reciben el último estado y después cada cambio.
+   * Estado en vivo para controles, proyectores y músicos (SSE). Al conectarse reciben el último estado y después cada cambio.
    * Caddy enruta este camino sin comprimir: la compresión retiene los eventos.
    */
   @SkipThrottle()
@@ -335,14 +351,23 @@ export class WorshipController {
   async events(@ChurchId() churchId: string, @CurrentUser() user: AuthUser, @Param('serviceId') serviceId: string, @Req() req: Request): Promise<Observable<MessageEvent>> {
     if (!can(user, Permission.WORSHIP_VIEW, Permission.WORSHIP_OPERATE, Permission.WORSHIP_MANAGE)) throw new ForbiddenException();
     await this.services.assertService(churchId, serviceId);
-    const { events, leave } = this.live.join(serviceId);
+    const { events, ready, leave } = this.live.join(serviceId, churchId);
     req.on('close', leave);
-    const first = from(this.live.current(serviceId)).pipe(
-      filter((s) => !!s),
-      map((s): MessageEvent => ({ type: 'state', data: s })),
+    const current = () =>
+      from(this.live.current(serviceId)).pipe(
+        filter((s) => !!s),
+        map((s): MessageEvent => ({ type: 'state', data: s })),
+      );
+    const first = from(ready).pipe(switchMap(current));
+    const updates = events.pipe(
+      map((e): MessageEvent => {
+        if (e.type === 'state') return { type: 'state', data: e.snapshot };
+        if (e.type === 'message') return { type: 'message', data: e.message };
+        return e.type === 'screen' ? { type: 'screen', data: e.screen } : { type: 'changed', data: '' };
+      }),
     );
-    const updates = events.pipe(map((e): MessageEvent => (e.type === 'state' ? { type: 'state', data: e.snapshot } : { type: 'message', data: e.message })));
-    const ping = interval(PING_MS).pipe(map((): MessageEvent => ({ type: 'ping', data: '' })));
+    // Con cada latido va también el estado: si un cambio se perdió, la pantalla se corrige sola.
+    const ping = interval(PING_MS).pipe(switchMap(() => concat(of<MessageEvent>({ type: 'ping', data: '' }), current())));
     return merge(concat(of<MessageEvent>({ type: 'ready', data: '' }), first), updates, ping).pipe(finalize(leave));
   }
 }

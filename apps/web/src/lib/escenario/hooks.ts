@@ -1,13 +1,15 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { api, openEventStream } from '@/lib/api';
 import { readEvents } from '@/lib/live-chat';
 import { qk, type Bundle, type ServiceItem, type TeamMessage } from './api';
 import { MAX_SHIFT, MIN_SHIFT, type ChordView } from './chords';
-import { followItem, INITIAL_STATE, liveReducer, MESSAGE_MS, type LiveEvent, type LiveItem, type LiveState } from './live';
+import { INITIAL_STATE, MESSAGE_MS, type LiveEvent, type LiveItem, type LiveState } from './live';
 import { parseSong } from './song';
+import { LiveSync, RESUME_MS, SETTLE_MS, versionOf, type PublishResult, type Snapshot } from './sync';
 
 /** Elementos del servicio para el motor en vivo, con las partes ya derivadas del texto. */
 export function toLiveItems(items: ServiceItem[]): LiveItem[] {
@@ -31,9 +33,6 @@ export function useBundle(serviceId: string) {
   });
 }
 
-/** Tiempo máximo que se espera la versión nueva del servicio antes de seguir con la que hay. */
-const SETTLE_MS = 3000;
-
 /**
  * Paquete y estado que corresponden a la misma versión del servicio. Al cambiar el servicio en vivo, el estado llega
  * antes que la lista nueva: aplicado a la vieja, mostraría por un instante otra canción. Hasta recargar se mantiene
@@ -54,161 +53,164 @@ export function useSettledLive(bundle: Bundle | undefined, snapshot: Pick<Snapsh
   return last.current;
 }
 
-export interface Snapshot {
-  state: LiveState;
-  rev: string;
-  at: number;
-}
-
 const savedKey = (serviceId: string) => `kahal:escenario:live:${serviceId}`;
 
-/** Un estado guardado sirve para retomar el culto si tiene menos de seis horas. */
-const RESUME_MS = 6 * 60 * 60 * 1000;
-/** Mientras el control está en vivo, vuelve a publicar cada tanto aunque nada cambie: el culto sigue figurando en vivo. */
+/** Mientras el control está en vivo, avisa cada tanto aunque nada cambie: el culto sigue figurando en vivo. */
 const HEARTBEAT_PUBLISH_MS = 4 * 60_000;
+/** Sin señales de una proyección en otro equipo durante este tiempo, se la da por cerrada. */
+const SCREEN_TIMEOUT_MS = 25_000;
+export const SCREEN_BEAT_MS = 10_000;
 
 /**
- * Estado en vivo del control: aplica los eventos con el reducer, lo guarda en el dispositivo
- * y lo publica en la API para los músicos (de a un envío por vez, siempre el último).
- * Solo publica con `active` (modo En vivo) y desde la primera acción del operador (o al retomar un culto en curso):
- * abrir un servicio para mirarlo o prepararlo no lo muestra en vivo a los músicos.
+ * Control en vivo, sincronizado con cualquier otro control del mismo servicio (ver `LiveSync`).
+ * Abrir un servicio para mirarlo o prepararlo no lo muestra en vivo: empieza con la primera acción de un operador.
  */
 export function useLiveControl(serviceId: string, items: LiveItem[], rev: string, active = true) {
-  const [state, setState] = useState<LiveState>(INITIAL_STATE);
-  const [ready, setReady] = useState(false);
-  const [online, setOnline] = useState(true);
-  const [started, setStarted] = useState(false);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const stateRef = useRef(state);
-  stateRef.current = state;
+  const qc = useQueryClient();
+  const [, render] = useState(0);
+  const sync = useMemo(
+    () =>
+      new LiveSync({
+        origin: crypto.getRandomValues(new Uint32Array(4)).join('-'),
+        publish: (body) => api<PublishResult>(`/worship/live/${serviceId}`, { method: 'POST', body }),
+        refetch: () => void qc.invalidateQueries({ queryKey: qk.bundle(serviceId) }),
+        onChange: () => render((n) => n + 1),
+      }),
+    [serviceId, qc],
+  );
+  const { state } = sync;
+  sync.active = active;
 
-  // Retoma el último estado (de este dispositivo o del servidor) si el operador recargó la página a mitad del culto.
   useEffect(() => {
+    sync.start();
+    return () => sync.stop();
+  }, [sync]);
+  // Antes que los efectos de los componentes: el buscador salta a la canción agregada en cuanto aparece en la lista.
+  useLayoutEffect(() => sync.setService(items, rev), [sync, items, rev]);
+
+  // Retoma el culto si el operador recargó la página: lo que diga el servidor o, si no tiene nada, este dispositivo.
+  useEffect(() => {
+    if (!rev) return;
     let cancelled = false;
-    const local = (() => {
-      try {
-        return JSON.parse(localStorage.getItem(savedKey(serviceId)) ?? 'null') as Snapshot | null;
-      } catch {
-        return null;
-      }
-    })();
     api<{ snapshot: Snapshot | null }>(`/worship/live/${serviceId}`)
       .catch(() => ({ snapshot: null }))
       .then(({ snapshot }) => {
         if (cancelled) return;
-        const best = [local, snapshot].filter((s): s is Snapshot => !!s && Date.now() - s.at < RESUME_MS).sort((a, b) => b.at - a.at)[0];
-        if (best) {
-          setState({ ...INITIAL_STATE, ...best.state, message: null, videoPlaying: false, videoPaused: false, trackPlaying: false });
-          setStarted(true);
+        if (snapshot) return sync.receive(snapshot);
+        try {
+          const local = JSON.parse(localStorage.getItem(savedKey(serviceId)) ?? 'null') as Snapshot | null;
+          if (local && Date.now() - local.at < RESUME_MS) sync.restore(local);
+        } catch {
+          /* dato dañado */
         }
-        setReady(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [serviceId]);
-
-  // Si el servicio cambió (se agregó, movió o quitó un elemento), el actual sigue en pantalla.
-  const prevItems = useRef(items);
-  useEffect(() => {
-    const prev = prevItems.current;
-    prevItems.current = items;
-    setState((s) => followItem(prev, items, s));
-  }, [items]);
-
-  const dispatch = useCallback((event: LiveEvent) => {
-    setStarted(true);
-    setState((s) => liveReducer(itemsRef.current, s, event));
-  }, []);
-
-  // El aviso a los músicos se limpia solo.
-  useEffect(() => {
-    if (!state.message) return;
-    const t = setTimeout(() => dispatch({ type: 'CLEAR_MESSAGE' }), MESSAGE_MS);
-    return () => clearTimeout(t);
-  }, [state.messageSeq, state.message, dispatch]);
-
-  // Publicación: un envío en vuelo y, como mucho, uno pendiente (el último estado).
-  const pending = useRef<Snapshot | null>(null);
-  const sending = useRef(false);
-  const flush = useCallback(async () => {
-    if (sending.current) return;
-    sending.current = true;
-    while (pending.current) {
-      const snapshot = pending.current;
-      pending.current = null;
-      try {
-        await api(`/worship/live/${serviceId}`, { method: 'POST', body: { state: snapshot.state, rev: snapshot.rev } });
-        setOnline(true);
-      } catch {
-        setOnline(false);
-        // Se reintenta con el estado más nuevo que haya.
-        pending.current ??= snapshot;
-        await new Promise((r) => setTimeout(r, 3000));
-      }
-    }
-    sending.current = false;
-  }, [serviceId]);
+  }, [sync, serviceId, !!rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    // Sin la versión del servicio todavía no se publica: los músicos recargarían el servicio sin necesidad.
-    if (!ready || !started || !rev) return;
-    const snapshot = { state, rev, at: Date.now() };
-    // Se guarda solo un culto que empezó: si no, abrir el servicio otra vez lo daría por retomado.
+    if (!sync.started || !rev) return;
     try {
-      localStorage.setItem(savedKey(serviceId), JSON.stringify(snapshot));
+      localStorage.setItem(savedKey(serviceId), JSON.stringify({ state, rev, at: Date.now() } satisfies Snapshot));
     } catch {
       /* sin espacio */
     }
-    if (!active) return;
-    pending.current = snapshot;
-    void flush();
-  }, [state, rev, ready, active, started, serviceId, flush]);
+  }, [sync, state, rev, serviceId]);
+
+  const dispatch = useCallback((event: LiveEvent) => sync.dispatch(event), [sync]);
+  const takeMedia = useCallback(() => sync.takeMedia(), [sync]);
+
+  // El aviso a los músicos lo limpia el control que lo mandó.
+  useEffect(() => {
+    if (!state.message || !sync.messageHere) return;
+    const t = setTimeout(() => dispatch({ type: 'CLEAR_MESSAGE' }), MESSAGE_MS);
+    return () => clearTimeout(t);
+  }, [state.messageSeq, state.message, sync, dispatch]);
 
   useEffect(() => {
-    if (!ready || !active || !started || !rev) return;
-    const timer = setInterval(() => {
-      pending.current = { state: stateRef.current, rev, at: Date.now() };
-      void flush();
-    }, HEARTBEAT_PUBLISH_MS);
+    if (!active) return;
+    const timer = setInterval(() => void sync.beat(), HEARTBEAT_PUBLISH_MS);
     return () => clearInterval(timer);
-  }, [ready, active, started, rev, flush]);
+  }, [sync, active]);
 
-  return { state, dispatch, ready, online };
+  // Cambios de otros controles, avisos de los músicos y señales de las proyecciones abiertas en otros equipos.
+  const [teamMessages, setTeamMessages] = useState<TeamMessage[]>([]);
+  const [screenAt, setScreenAt] = useState(0);
+  const { connected } = useLiveFeed(serviceId, true, {
+    onSnapshot: (s) => sync.receive(s),
+    onMessage: (m) => {
+      setTeamMessages((list) => [m, ...list.filter((x) => x.id !== m.id)].slice(0, 5));
+      if (sync.active) toast(`${m.name}: ${m.text}`, { icon: '📣', duration: 6000 });
+    },
+    onScreen: (e) => {
+      setScreenAt(Date.now());
+      if (!e.event || !sync.active || e.itemIndex !== sync.state.itemIndex || !sync.state.videoPlaying) return;
+      dispatch({ type: e.event === 'ended' ? 'VIDEO_ENDED' : 'VIDEO_ERROR' });
+    },
+  });
+  useEffect(() => {
+    if (!screenAt) return;
+    const t = setTimeout(() => setScreenAt(0), SCREEN_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [screenAt]);
+
+  return { state, dispatch, online: sync.online && connected, mediaHere: sync.mediaHere, takeMedia, teamMessages, remoteScreen: screenAt > 0 };
+}
+
+export type LiveControl = ReturnType<typeof useLiveControl>;
+
+/** Señal de una proyección abierta: `event` cuando su video terminó o falló. */
+export interface ScreenSignal {
+  event?: 'ended' | 'error';
+  itemIndex?: number;
+}
+
+interface FeedHandlers {
+  onSnapshot?: (s: Snapshot) => void;
+  onMessage?: (m: TeamMessage) => void;
+  onScreen?: (s: ScreenSignal) => void;
 }
 
 /**
- * Estado en vivo publicado por el control, para los músicos (y la proyección en otro equipo).
+ * Estado en vivo publicado por el control, para los controles, los músicos y la proyección en otro equipo.
  * Se reconecta solo si se corta la red.
  */
-export function useLiveFeed(serviceId: string, enabled = true, onMessage?: (m: TeamMessage) => void) {
+export function useLiveFeed(serviceId: string, enabled = true, handlers?: FeedHandlers) {
+  const qc = useQueryClient();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [connected, setConnected] = useState(false);
-  const onMessageRef = useRef(onMessage);
-  onMessageRef.current = onMessage;
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
 
   useEffect(() => {
     if (!enabled) return;
     const abort = new AbortController();
     let retry = 0;
+    let dropped = false;
+    const reload = () => void qc.invalidateQueries({ queryKey: qk.bundle(serviceId) });
     const onEvent = (type: string, data: string) => {
       if (type === 'ready') {
         retry = 0;
         setConnected(true);
-      } else if (type === 'state') {
-        try {
-          const next = JSON.parse(data) as Snapshot;
-          setSnapshot((prev) => (prev && prev.at > next.at ? prev : next));
-        } catch {
-          /* evento dañado */
-        }
-      } else if (type === 'message') {
-        try {
-          onMessageRef.current?.(JSON.parse(data) as TeamMessage);
-        } catch {
-          /* evento dañado */
-        }
+        // Mientras no hubo conexión, el servicio pudo cambiar.
+        if (dropped) reload();
+        return;
+      }
+      if (type === 'changed') return reload();
+      if (!['state', 'message', 'screen'].includes(type)) return;
+      let value: unknown;
+      try {
+        value = JSON.parse(data);
+      } catch {
+        return; // evento dañado
+      }
+      if (type === 'message') handlersRef.current?.onMessage?.(value as TeamMessage);
+      else if (type === 'screen') handlersRef.current?.onScreen?.(value as ScreenSignal);
+      else {
+        const next = value as Snapshot;
+        setSnapshot((prev) => (prev && versionOf(prev) >= versionOf(next) ? prev : next));
+        handlersRef.current?.onSnapshot?.(next);
       }
     };
     (async () => {
@@ -221,13 +223,14 @@ export function useLiveFeed(serviceId: string, enabled = true, onMessage?: (m: T
         } catch {
           if (abort.signal.aborted) return;
         }
+        dropped = true;
         setConnected(false);
         retry += 1;
         await new Promise((r) => setTimeout(r, Math.min(10_000, 500 * 2 ** Math.min(retry, 5))));
       }
     })();
     return () => abort.abort();
-  }, [serviceId, enabled]);
+  }, [serviceId, enabled, qc]);
 
   return { snapshot, connected };
 }

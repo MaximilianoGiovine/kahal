@@ -5,7 +5,8 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectionSurface, type VideoSource } from '@/components/escenario/projection-surface';
 import { ErrorState, Loading } from '@/components/ui';
 import { HEARTBEAT_MS, openChannel, type ControlMessage, type ProjectorMessage } from '@/lib/escenario/channel';
-import { toLiveItems, useBundle, useLiveFeed, useSettledLive, useWakeLock } from '@/lib/escenario/hooks';
+import { api, ApiError } from '@/lib/api';
+import { SCREEN_BEAT_MS, toLiveItems, type ScreenSignal, useBundle, useLiveFeed, useSettledLive, useWakeLock } from '@/lib/escenario/hooks';
 import { clampState, projState, type LiveState } from '@/lib/escenario/live';
 import { otherScreen, screenDetails, screensPermission } from '@/lib/escenario/screens';
 
@@ -65,6 +66,25 @@ export default function ProjectorPage({ params }: { params: Promise<{ id: string
   const proj = projState(items, state);
   const source = bundle?.service.items[state.itemIndex];
 
+  // Avisa a los controles de cualquier equipo que hay una proyección abierta. Sin permiso para operar, solo muestra.
+  const allowed = useRef(true);
+  const signal = useCallback(
+    (body: ScreenSignal = {}) => {
+      if (!allowed.current) return;
+      api(`/worship/live/${id}/screen`, { method: 'POST', body }).catch((e) => {
+        if (e instanceof ApiError && e.status === 403) allowed.current = false;
+      });
+    },
+    [id],
+  );
+  useEffect(() => {
+    signal();
+    const timer = setInterval(() => signal(), SCREEN_BEAT_MS);
+    return () => clearInterval(timer);
+  }, [signal]);
+  // El final del video va por el canal local si el control está en este navegador; si no, por internet.
+  const videoEvent = (event: 'ended' | 'error') => (localActive ? post({ type: `video-${event}` }) : signal({ event, itemIndex: state.itemIndex }));
+
   const post = useCallback((msg: ProjectorMessage) => channel.current?.postMessage(msg), []);
   const lastProgress = useRef(0);
   const videoSource: VideoSource | null =
@@ -86,8 +106,8 @@ export default function ProjectorPage({ params }: { params: Promise<{ id: string
             lastProgress.current = Date.now();
             post({ type: 'video-progress', time, duration: Number.isFinite(duration) ? duration : 0 });
           },
-          onEnded: () => post({ type: 'video-ended' }),
-          onError: () => post({ type: 'video-error' }),
+          onEnded: () => videoEvent('ended'),
+          onError: () => videoEvent('error'),
         }
       : null;
 
