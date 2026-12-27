@@ -70,7 +70,11 @@ function OperatorWorkspace({ id, manager }: { id: string; manager: boolean }) {
         </Button>
       </div>
 
-      {mode === 'live' && <LiveView serviceId={id} bundle={bundle} items={items} state={live.state} dispatch={live.dispatch} online={live.online} manager={manager} />}
+      {mode === 'live' && (
+        <div className="@container">
+          <LiveView serviceId={id} bundle={bundle} items={items} live={live} manager={manager} focus={focus} />
+        </div>
+      )}
       {mode === 'prepare' && manager && <PrepareView serviceId={id} bundle={bundle} />}
       {mode === 'stage' && <MusicianStage serviceId={id} />}
     </div>

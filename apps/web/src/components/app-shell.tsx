@@ -118,6 +118,8 @@ function Shell({ children }: { children: ReactNode }) {
 
   const { data: access, isLoading: accessLoading } = useQuery({ ...accessQuery, enabled: !isSuperAdmin && !!church });
   const blocked = !!access?.blocked;
+  // El control de Escenario aprovecha todo el ancho; el resto se lee mejor con un ancho limitado.
+  const wide = pathname.startsWith('/app/escenario/');
   const freePath = pathname === '/app/perfil' || pathname.startsWith('/app/donacion');
 
   const needsChurch = isSuperAdmin && !church && !pathname.startsWith('/app/admin') && !pathname.startsWith('/app/articulos/kahal/') && pathname !== '/app/perfil';
@@ -175,7 +177,7 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">
+      <main className={clsx('mx-auto w-full', wide ? 'max-w-[120rem]' : 'max-w-6xl', 'px-4 pt-6 pb-28 sm:px-6 lg:px-8 lg:pt-8 lg:pb-12')}>
         {pathname !== '/app/perfil' && !blocked && <PushPrompt />}
         {!blocked && <DonationReminder />}
         {needsChurch ? <ChurchPicker /> : accessLoading && !freePath ? <Loading /> : blocked && !freePath ? <BlockedScreen /> : children}

@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import { displayChord, nash, parseLine, shiftChord, transposeKey } from './chords.ts';
 import { detectFormat, guessKey, importSongs, normalizeKey, parseSectionLine } from './import.ts';
 import { canBlank, canPrev, clampState, followItem, INITIAL_STATE, liveReducer, nextLabel, projState, upNext, type LiveEvent, type LiveItem, type LiveState } from './live.ts';
+import { LiveSync, type PublishBody, type Snapshot } from './sync.ts';
 import { EXAMPLE_TEXT, parseSong, partsSummary, plain, projectedLines } from './song.ts';
 
 describe('parseSong', () => {
@@ -446,5 +447,135 @@ describe('followItem: el servicio cambia en vivo', () => {
 
   test('si el actual ya no está, ajusta el índice', () => {
     assert.equal(followItem([a, b, c], [a, b], at(2)).itemIndex, 1);
+  });
+});
+
+describe('LiveSync: varios controles a la vez', () => {
+  const video = (id: string): LiveItem => ({ kind: 'video', id, title: id });
+  const base = ['a', 'b', 'c', 'd'].map(video);
+  const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** Con margen: la prueba no debe depender de lo ocupado que esté el equipo. */
+  const wait = (ms: number) => delay(ms * 8);
+
+  /** Imita al servidor: una versión, rechazo si no se parte de la última y reparto a todos. */
+  function room() {
+    let current: Snapshot | null = null;
+    const controls: LiveSync[] = [];
+    const down = new Set<string>();
+    const join = (origin: string, refetch = () => {}) => {
+      const sync = new LiveSync({
+        origin,
+        refetch,
+        onChange: () => {},
+        retryMs: 15,
+        settleMs: 2000,
+        publish: async (body: PublishBody) => {
+          await delay(3);
+          if (down.has(origin)) throw new Error('sin conexión');
+          if (current && body.base !== undefined && body.base !== current.v && current.origin !== body.origin) return { ok: false, snapshot: current };
+          const snapshot: Snapshot = { state: body.state, rev: body.rev, origin, at: Date.now(), v: Math.max(Date.now(), (current?.v ?? 0) + 1) };
+          current = snapshot;
+          setTimeout(() => controls.forEach((c, i) => !down.has(names[i]) && c.receive(snapshot)), 2);
+          return { ok: true, snapshot };
+        },
+      });
+      controls.push(sync);
+      names.push(origin);
+      sync.setService(base, 'r1');
+      if (current) sync.receive(current);
+      return sync;
+    };
+    const names: string[] = [];
+    return { join, down, server: () => current, resend: () => controls.forEach((c) => current && c.receive(current)) };
+  }
+
+  test('lo que cambia un control aparece en el otro', async () => {
+    const r = room();
+    const [a, b] = [r.join('a'), r.join('b')];
+    a.dispatch({ type: 'GOTO_ITEM', index: 2 });
+    await wait(20);
+    assert.equal(b.state.itemIndex, 2);
+    b.dispatch({ type: 'PREV' });
+    await wait(20);
+    assert.equal(a.state.itemIndex, 1);
+    assert.equal(r.join('c').state.itemIndex, 1);
+  });
+
+  test('dos cambios simultáneos: todos terminan con el mismo', async () => {
+    const r = room();
+    const [a, b] = [r.join('a'), r.join('b')];
+    a.dispatch({ type: 'GOTO_ITEM', index: 1 });
+    await wait(20);
+    a.dispatch({ type: 'GOTO_ITEM', index: 2 });
+    b.dispatch({ type: 'GOTO_ITEM', index: 3 });
+    await wait(40);
+    assert.equal(a.state.itemIndex, r.server()!.state.itemIndex);
+    assert.equal(b.state.itemIndex, r.server()!.state.itemIndex);
+  });
+
+  test('varios toques seguidos no se pierden', async () => {
+    const r = room();
+    const [a, b] = [r.join('a'), r.join('b')];
+    for (const index of [1, 2, 3, 2, 1, 3]) a.dispatch({ type: 'GOTO_ITEM', index });
+    await wait(50);
+    assert.equal(a.state.itemIndex, 3);
+    assert.equal(b.state.itemIndex, 3);
+  });
+
+  test('al volver la conexión no pisa lo que hizo otro; si nadie tocó nada, lo propio vale', async () => {
+    const r = room();
+    const [a, b] = [r.join('a'), r.join('b')];
+    a.dispatch({ type: 'GOTO_ITEM', index: 1 });
+    await wait(20);
+    r.down.add('a');
+    a.dispatch({ type: 'GOTO_ITEM', index: 3 });
+    await wait(10);
+    assert.equal(a.online, false);
+    assert.equal(a.state.itemIndex, 3);
+    b.dispatch({ type: 'GOTO_ITEM', index: 2 });
+    await wait(20);
+    r.down.delete('a');
+    await wait(50);
+    assert.equal(a.state.itemIndex, 2);
+    r.down.add('a');
+    a.dispatch({ type: 'GOTO_ITEM', index: 0 });
+    await wait(10);
+    r.down.delete('a');
+    await wait(50);
+    assert.equal(a.online, true);
+    assert.equal(b.state.itemIndex, 0);
+  });
+
+  test('un video suena solo en el control que lo inició', async () => {
+    const r = room();
+    const [a, b] = [r.join('a'), r.join('b')];
+    a.dispatch({ type: 'NEXT' });
+    await wait(20);
+    assert.equal(b.state.videoPlaying, true);
+    assert.equal(a.mediaHere, true);
+    assert.equal(b.mediaHere, false);
+    b.dispatch({ type: 'VIDEO_PAUSE_TOGGLE' });
+    await wait(20);
+    assert.equal(a.state.videoPaused, true);
+    assert.equal(a.mediaHere, true);
+  });
+
+  test('una canción insertada: el otro control espera la lista nueva y no muestra otra', async () => {
+    const r = room();
+    let asked = 0;
+    const a = r.join('a');
+    const b = r.join('b', () => asked++);
+    a.dispatch({ type: 'GOTO_ITEM', index: 1 });
+    await wait(20);
+    const next = [base[0], video('nueva'), ...base.slice(1)];
+    a.setService(next, 'r2');
+    assert.equal(a.state.itemIndex, 2);
+    await wait(15);
+    assert.equal(asked, 1);
+    assert.equal(b.state.itemIndex, 1);
+    b.setService(next, 'r2');
+    assert.equal(b.state.itemIndex, 2);
+    await wait(60);
+    assert.equal(b.state.itemIndex, 2);
   });
 });

@@ -22,7 +22,7 @@ export function SectionCards({ sections, current, onSelect }: { sections: Sectio
   }, [current, sections]);
 
   return (
-    <div ref={area} role="group" aria-label="Partes de la canción" className="mt-3 grid max-h-96 grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2 overflow-y-auto p-1">
+    <div ref={area} role="group" aria-label="Partes de la canción" className="mt-3 grid max-h-[max(15rem,34dvh)] grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] @3xl:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2 overflow-y-auto p-1">
       {sections.map((s) => {
         // La intro y las partes de solo acordes no proyectan letra: la congregación ve el logo.
         const lines = s.type === 'intro' ? [] : projectedLines(s);

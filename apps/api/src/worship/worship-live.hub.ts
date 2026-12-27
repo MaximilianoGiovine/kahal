@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { Subject } from 'rxjs';
@@ -9,6 +9,9 @@ export interface LiveSnapshot {
   rev: string;
   /** Momento en que lo publicó el control, en milisegundos. */
   at: number;
+  /** Crece con cada cambio, también si el estado anterior ya venció: ordena lo que llega a cada pantalla. */
+  v: number;
+  origin: string | null;
 }
 
 /** Aviso de un músico al resto del equipo. No se guarda: solo lo ve quien está conectado. */
@@ -20,15 +23,41 @@ export interface TeamMessage {
   at: number;
 }
 
-export type LiveBroadcast = { type: 'state'; snapshot: LiveSnapshot } | { type: 'message'; message: TeamMessage };
+export type LiveBroadcast = { type: 'state'; snapshot: LiveSnapshot } | { type: 'message'; message: TeamMessage }
+  /** Cambió algo preparado (servicio, canción o apariencia): cada pantalla lo vuelve a pedir. */
+  | { type: 'changed' }
+  | { type: 'screen'; screen: { event?: 'ended' | 'error'; itemIndex?: number } };
 
 const CHANNEL = 'kahal:worship:live:';
+const CHURCH_CHANNEL = 'kahal:worship:church:';
 const KEY = 'kahal:worship:state:';
 /** El último estado de un servicio se guarda medio día: alcanza para cualquier culto. */
 const TTL_SECONDS = 12 * 60 * 60;
 
 /**
- * Reparte el estado en vivo de cada servicio entre los músicos conectados. Pasa por Redis, como el chat,
+ * Guarda y reparte un estado solo si parte de la última versión. Va en un script porque Redis lo ejecuta entero:
+ * si dos operadores tocan a la vez, uno queda y el otro recibe ese estado, sin que las pantallas se separen.
+ * Devuelve [1, nuevo] o [0, vigente].
+ */
+const PUBLISH_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+local v = 0
+if raw then
+  local cur = cjson.decode(raw)
+  v = cur.v or cur.at
+  if ARGV[3] ~= '' and tonumber(ARGV[3]) ~= v and cjson.encode(cur.origin) ~= ARGV[4] then return {0, raw} end
+end
+local now = tonumber(ARGV[5])
+if ARGV[6] ~= '1' or v == 0 then v = math.max(now, v + 1) end
+local head = '{"state":' .. ARGV[1] .. ',"rev":' .. ARGV[2] .. ',"origin":' .. ARGV[4]
+local snapshot = head .. ',"at":' .. ARGV[5] .. ',"v":' .. string.format('%.0f', v) .. '}'
+redis.call('SET', KEYS[1], snapshot, 'EX', ARGV[7])
+redis.call('PUBLISH', ARGV[8], '{"type":"state","snapshot":' .. snapshot .. '}')
+return {1, snapshot}
+`;
+
+/**
+ * Reparte el estado en vivo de cada servicio entre los controles, proyectores y músicos conectados. Pasa por Redis, como el chat,
  * para que funcione con varias instancias de la API, y guarda el último estado para quien se conecta tarde.
  */
 @Injectable()
@@ -50,30 +79,32 @@ export class WorshipLiveHub implements OnModuleDestroy {
       } catch {
         return;
       }
-      for (const subject of this.rooms.get(channel.slice(CHANNEL.length)) ?? []) subject.next(event);
+      for (const subject of this.rooms.get(channel) ?? []) subject.next(event);
     });
   }
 
-  join(serviceId: string) {
+  /** `ready` se cumple cuando Redis ya entrega los cambios: leer antes el estado podría perder uno en el medio. */
+  join(serviceId: string, churchId: string) {
     const subject = new Subject<LiveBroadcast>();
-    let room = this.rooms.get(serviceId);
-    if (!room) {
-      room = new Set();
-      this.rooms.set(serviceId, room);
-      void this.sub.subscribe(CHANNEL + serviceId).catch((e) => this.logger.warn(`No se pudo escuchar el servicio ${serviceId}: ${e.message}`));
+    const channels = [CHANNEL + serviceId, CHURCH_CHANNEL + churchId];
+    for (const channel of channels) {
+      const room = this.rooms.get(channel) ?? new Set();
+      this.rooms.set(channel, room.add(subject));
     }
-    room.add(subject);
+    const ready = this.sub.subscribe(...channels).then(
+      () => {},
+      (e) => this.logger.warn(`No se pudo escuchar el servicio ${serviceId}: ${e.message}`),
+    );
     const leave = () => {
       subject.complete();
-      const current = this.rooms.get(serviceId);
-      if (!current) return;
-      current.delete(subject);
-      if (current.size === 0) {
-        this.rooms.delete(serviceId);
-        void this.sub.unsubscribe(CHANNEL + serviceId).catch(() => {});
+      for (const channel of channels) {
+        const room = this.rooms.get(channel);
+        if (!room?.delete(subject) || room.size) continue;
+        this.rooms.delete(channel);
+        void this.sub.unsubscribe(channel).catch(() => {});
       }
     };
-    return { events: subject.asObservable(), leave };
+    return { events: subject.asObservable(), ready, leave };
   }
 
   async current(serviceId: string): Promise<LiveSnapshot | null> {
@@ -97,11 +128,24 @@ export class WorshipLiveHub implements OnModuleDestroy {
     }
   }
 
-  async sendMessage(serviceId: string, message: TeamMessage) {
+  sendMessage(serviceId: string, message: TeamMessage) {
+    return this.broadcast(CHANNEL + serviceId, { type: 'message', message });
+  }
+
+  /** Avisa a todas las pantallas abiertas de la iglesia que cambió algo preparado. */
+  changed(churchId: string) {
+    return this.broadcast(CHURCH_CHANNEL + churchId, { type: 'changed' });
+  }
+
+  screen(serviceId: string, screen: { event?: 'ended' | 'error'; itemIndex?: number }) {
+    return this.broadcast(CHANNEL + serviceId, { type: 'screen', screen });
+  }
+
+  private async broadcast(channel: string, event: LiveBroadcast) {
     try {
-      await this.pub.publish(CHANNEL + serviceId, JSON.stringify({ type: 'message', message } satisfies LiveBroadcast));
+      await this.pub.publish(channel, JSON.stringify(event));
     } catch (e) {
-      this.logger.warn(`No se pudo repartir un aviso del equipo: ${e instanceof Error ? e.message : e}`);
+      this.logger.warn(`No se pudo repartir un evento de Escenario: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -116,15 +160,27 @@ export class WorshipLiveHub implements OnModuleDestroy {
     }
   }
 
-  async publish(serviceId: string, snapshot: LiveSnapshot) {
+  /** Publica si `base` es la última versión (o no viene). Si no, devuelve el estado vigente con `ok: false`. */
+  async publish(serviceId: string, next: { state: LiveStateDto; rev: string; base?: number; origin?: string; beat?: boolean }): Promise<{ ok: boolean; snapshot: LiveSnapshot }> {
     try {
-      await this.pub
-        .multi()
-        .set(KEY + serviceId, JSON.stringify(snapshot), 'EX', TTL_SECONDS)
-        .publish(CHANNEL + serviceId, JSON.stringify({ type: 'state', snapshot } satisfies LiveBroadcast))
-        .exec();
+      const [ok, raw] = (await this.pub.eval(
+        PUBLISH_SCRIPT,
+        1,
+        KEY + serviceId,
+        JSON.stringify(next.state),
+        JSON.stringify(next.rev),
+        next.base ?? '',
+        JSON.stringify(next.origin ?? null),
+        Date.now(),
+        next.beat ? '1' : '0',
+        TTL_SECONDS,
+        CHANNEL + serviceId,
+      )) as [number, string];
+      return { ok: ok === 1, snapshot: JSON.parse(raw) as LiveSnapshot };
     } catch (e) {
       this.logger.warn(`No se pudo repartir el estado en vivo: ${e instanceof Error ? e.message : e}`);
+      // El control lo muestra como "Sin conexión" y reintenta.
+      throw new ServiceUnavailableException('No se pudo sincronizar. Reintentando…');
     }
   }
 
